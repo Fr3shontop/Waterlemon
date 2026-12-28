@@ -203,6 +203,19 @@
 
 **Acceptance:** known limitations are documented, regression and load tests give repeatable results, and the release does not promise features that are not implemented.
 
+## Stage 13 — Linux release
+
+- [ ] Settle in an ADR the supported distributions (at least Debian stable and Ubuntu LTS), the architectures, glibc or static musl, and the package format.
+- [ ] Build a release binary for Linux in CI.
+- [ ] Run the tests and a startup test of the release binary in CI on every supported distribution.
+- [ ] Prepare a package or archive with the binary, the license and an example configuration.
+- [ ] Prepare a systemd service that runs as an unprivileged user.
+- [ ] Shut down safely on SIGTERM.
+- [ ] Verify on a clean Debian installation that a 26.3 client can join and that the world survives a restart.
+- [ ] Document installing, updating and removing the server on Linux.
+
+**Acceptance:** on a clean Debian installation, the server can be installed by following the documentation, runs as a service, accepts a 26.3 client and stops without losing data. Only distributions checked in CI are listed as supported.
+
 ---
 
 ## Rules for updating the roadmap
