@@ -1,11 +1,9 @@
 //! Writing packet fields.
 
 use uuid::Uuid;
+use waterlemon_nbt::Tag;
 
 use crate::{frame, var_int};
-
-/// The ID of a string tag in NBT.
-const NBT_STRING: u8 = 8;
 
 /// Why a packet cannot be sent.
 #[derive(Debug, thiserror::Error)]
@@ -14,6 +12,8 @@ pub enum EncodeError {
     StringTooLong { length: usize, max: usize },
     #[error("a list has {count} elements, the limit is {max}")]
     TooManyElements { count: usize, max: usize },
+    #[error("invalid NBT: {0}")]
+    Nbt(#[from] waterlemon_nbt::WriteError),
     #[error("a text cannot be written as JSON")]
     Json(#[from] serde_json::Error),
 }
@@ -57,33 +57,9 @@ impl Writer {
         Ok(())
     }
 
-    /// Writes a text as an NBT string tag without a name.
-    ///
-    /// NBT uses the modified UTF-8 of Java: every UTF-16 unit is encoded
-    /// separately, and NUL takes two bytes.
-    pub fn nbt_string(&mut self, text: &str) -> Result<(), EncodeError> {
-        let mut bytes = Vec::with_capacity(text.len());
-        for unit in text.encode_utf16() {
-            let [high, low] = unit.to_be_bytes();
-            let last = 0x80 | (low & 0x3F);
-            match unit {
-                0x01..=0x7F => bytes.push(low),
-                0 | 0x80..=0x7FF => bytes.extend([0xC0 | (high << 2) | (low >> 6), last]),
-                _ => bytes.extend([
-                    0xE0 | (high >> 4),
-                    0x80 | ((high & 0x0F) << 2) | (low >> 6),
-                    last,
-                ]),
-            }
-        }
-        let length = u16::try_from(bytes.len()).map_err(|_| EncodeError::StringTooLong {
-            length: bytes.len(),
-            max: u16::MAX.into(),
-        })?;
-        self.0.push(NBT_STRING);
-        self.0.extend(length.to_be_bytes());
-        self.0.extend(bytes);
-        Ok(())
+    /// Writes a tag without a name.
+    pub fn nbt(&mut self, tag: &Tag) -> Result<(), EncodeError> {
+        Ok(tag.write(&mut self.0)?)
     }
 
     pub fn i64(&mut self, value: i64) {

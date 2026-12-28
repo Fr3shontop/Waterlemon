@@ -15,6 +15,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 uuid.workspace = true
 waterlemon-common.workspace = true
+waterlemon-nbt.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

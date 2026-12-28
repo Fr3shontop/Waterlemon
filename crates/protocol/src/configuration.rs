@@ -1,5 +1,7 @@
 //! The Configuration state. For now it can only be left by disconnecting.
 
+use waterlemon_nbt::Tag;
+
 use crate::writer::{EncodeError, Writer};
 
 const DISCONNECT: i32 = 2;
@@ -16,7 +18,7 @@ impl Clientbound<'_> {
         let writer = match self {
             Self::Disconnect { reason } => {
                 let mut writer = Writer::new(DISCONNECT);
-                writer.nbt_string(reason)?;
+                writer.nbt(&Tag::String((*reason).to_owned()))?;
                 writer
             }
         };
