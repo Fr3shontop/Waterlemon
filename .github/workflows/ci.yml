@@ -13,7 +13,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Formatowanie, Clippy i testy Rust dojdą w Etapie 1 razem z Cargo Workspace.
+  rust:
+    name: Rust
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Zainstaluj stabilny Rust
+        run: rustup toolchain install stable --profile minimal --component clippy --component rustfmt
+      - name: Sprawdź formatowanie
+        run: cargo fmt --all -- --check
+      - name: Uruchom Clippy
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - name: Uruchom testy
+        run: cargo test --workspace --locked
+
   repository:
     name: Pliki i linki
     runs-on: ubuntu-24.04
