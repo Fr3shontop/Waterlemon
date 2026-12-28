@@ -145,3 +145,23 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Connection<S> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn closing_reads_everything_the_client_still_sends() {
+        let sent = [1; 5000];
+        let mut stream = tokio::io::join(&sent[..], Vec::new());
+
+        let result = Connection::new(&mut stream).close().await;
+
+        assert!(result.is_ok());
+        assert_eq!(
+            stream.reader(),
+            b"",
+            "unread data would reset the connection"
+        );
+    }
+}
