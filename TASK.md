@@ -31,15 +31,15 @@
 
 ## Etap 1 — Workspace i uruchamianie
 
-- [ ] Utworzyć Cargo Workspace.
-- [ ] Dodać minimalny crate `server` z binarką.
-- [ ] Dodać crate `config` z konfiguracją TOML.
-- [ ] Dodać crate `common` na współdzielone typy.
-- [ ] Dodać obsługę `--help`, `--version` i ścieżki pliku konfiguracyjnego.
-- [ ] Dodać logowanie przez `tracing`.
-- [ ] Przygotować przykładowy `server.toml`.
-- [ ] Dodać walidację konfiguracji i czytelne komunikaty błędów.
-- [ ] Dodać CI: formatowanie, Clippy i testy.
+- [x] Utworzyć Cargo Workspace.
+- [x] Dodać minimalny crate `server` z binarką.
+- [x] Dodać crate `config` z konfiguracją TOML.
+- [x] Dodać crate `common` na współdzielone typy.
+- [x] Dodać obsługę `--help`, `--version` i ścieżki pliku konfiguracyjnego.
+- [x] Dodać logowanie przez `tracing`.
+- [x] Przygotować przykładowy `server.toml`.
+- [x] Dodać walidację konfiguracji i czytelne komunikaty błędów.
+- [x] Dodać CI: formatowanie, Clippy i testy.
 
 **Akceptacja:** `cargo run` uruchamia serwer, wczytuje konfigurację, wypisuje log startowy i kończy się czytelnym błędem przy niepoprawnej konfiguracji.
 

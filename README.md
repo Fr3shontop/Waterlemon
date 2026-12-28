@@ -6,7 +6,7 @@ Waterlemon to niezależny silnik serwera dla Minecraft: Java Edition 26.3, pisan
 
 ## Status
 
-Projekt jest na etapie fundamentów. **Nie ma jeszcze kodu serwera i nie można się z nim połączyć żadnym klientem.** Postęp opisuje [TASK.md](TASK.md).
+Projekt jest na wczesnym etapie. Binarka `waterlemon` wczytuje i sprawdza konfigurację oraz zapisuje log startowy. **Nie przyjmuje jeszcze połączeń, więc nie połączy się z nią żaden klient.** Postęp opisuje [TASK.md](TASK.md).
 
 | Element | Wartość |
 | --- | --- |
@@ -21,7 +21,20 @@ Bedrock Edition oraz zgodność z Bukkit, Spigot, Paper, Fabric i Forge są poza
 
 ## Uruchomienie
 
-Nie ma jeszcze czego uruchomić. Binarka `waterlemon` powstanie w Etapie 1 i wtedy trafi tu instrukcja jej budowania oraz konfiguracji. Do pracy nad projektem potrzebny będzie stabilny [Rust](https://rustup.rs/).
+Potrzebny jest aktualny stabilny [Rust](https://rustup.rs/). W katalogu repozytorium wpisz:
+
+```text
+cargo run
+```
+
+Serwer wczytuje `server.toml` z bieżącego katalogu, zapisuje log startowy i kończy pracę, bo warstwa sieciowa powstanie dopiero w Etapie 2. Inny plik wskazuje opcja `--config`, a pełną listę opcji pokazuje `--help`:
+
+```text
+cargo run -- --config inny.toml
+cargo run -- --help
+```
+
+Ustawienia i ich wartości domyślne opisuje przykładowy [server.toml](server.toml). Błędna konfiguracja zatrzymuje uruchamianie: komunikat podaje linię i powód, a kod wyjścia to 1.
 
 ## Dokumentacja
 

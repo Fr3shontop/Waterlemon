@@ -1,14 +1,16 @@
 # Architektura
 
-Ten dokument opisuje architekturę docelową. **Żaden z wymienionych crate'ów jeszcze nie istnieje.** Crate powstaje dopiero w etapie, który go potrzebuje, zgodnie z [TASK.md](../../TASK.md).
+Ten dokument opisuje architekturę docelową. **Na razie istnieją tylko `server`, `config` i `common`.** Każdy następny crate powstaje dopiero w etapie, który go potrzebuje, zgodnie z [TASK.md](../../TASK.md).
 
 ## Podział na crate'y
+
+Crate `config` leży w `crates/config`, a jego pakiet nazywa się `waterlemon-config`. Pozostałe są nazwane tak samo.
 
 | Crate | Odpowiedzialność |
 | --- | --- |
 | `server` | binarka `waterlemon`, uruchamianie i składanie modułów |
 | `config` | wczytywanie i walidacja konfiguracji |
-| `common` | wspólne typy: UUID, pozycje, wektory |
+| `common` | wspólne typy: docelowa wersja gry, później UUID, pozycje i wektory |
 | `protocol` | framing, codec, typy pakietów, stany protokołu |
 | `networking` | połączenia, sesje, routing pakietów |
 | `auth` | logowanie i weryfikacja sesji |
@@ -63,4 +65,4 @@ Moduły komunikują się kanałami o ograniczonej pojemności. Dla każdego kana
 
 ## Dane wersji
 
-Dane specyficzne dla 26.3 trafiają do `data`, oddzielnie od logiki. Zasady ich pozyskiwania opisują [Źródła danych](../protocol/data-sources.md).
+Nazwę i numer protokołu docelowej wersji przechowuje `common`, bo potrzebuje ich wiele crate'ów. Rejestry i pozostałe dane specyficzne dla 26.3 trafiają do `data`, oddzielnie od logiki. Zasady ich pozyskiwania opisują [Źródła danych](../protocol/data-sources.md).
