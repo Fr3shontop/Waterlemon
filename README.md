@@ -6,16 +6,16 @@ Waterlemon is an independent server engine for Minecraft: Java Edition 26.3, wri
 
 ## Status
 
-The project is at an early stage. The `waterlemon` binary loads and validates its configuration and writes a startup log. **It does not accept connections yet, so no client can connect to it.** [TASK.md](TASK.md) tracks the progress.
+The project is at an early stage. The server appears in the client's server list with its description and ping. **Joining it is not possible yet.** [TASK.md](TASK.md) tracks the progress.
 
 | Item | Value |
 | --- | --- |
 | Target version | Minecraft: Java Edition 26.3 |
 | Protocol number | 777 |
 | World data version (DataVersion) | 5023 |
-| Supported client versions | none, until tests confirm them |
+| Supported client versions | 26.3, server list only |
 
-[Data sources](docs/protocol/data-sources.md) explains where these numbers come from.
+[Data sources](docs/protocol/data-sources.md) explains where these numbers come from. [Handshake and Status](docs/protocol/handshake-and-status.md) describes what works and how it was verified.
 
 Bedrock Edition and compatibility with Bukkit, Spigot, Paper, Fabric and Forge are out of scope for the first stages.
 
@@ -27,7 +27,9 @@ You need a current stable [Rust](https://rustup.rs/). In the repository director
 cargo run
 ```
 
-The server loads `server.toml` from the current directory, writes a startup log and exits, because networking only arrives in Stage 2. `--config` selects another file and `--help` lists all options:
+The server loads `server.toml` from the current directory and listens on port 25565 until you press Ctrl+C. To see it in the game, start Minecraft 26.3 on the same computer and add a server with the address `localhost`.
+
+`--config` selects another file and `--help` lists all options:
 
 ```text
 cargo run -- --config other.toml
@@ -40,6 +42,7 @@ The example [server.toml](server.toml) describes the settings and their defaults
 
 - [Architecture](docs/architecture/overview.md)
 - [Data sources for 26.3](docs/protocol/data-sources.md)
+- [Handshake and Status](docs/protocol/handshake-and-status.md)
 - [Architecture decisions](docs/decisions/README.md)
 - [Roadmap](TASK.md)
 - [Working rules for this repository](CLAUDE.md)

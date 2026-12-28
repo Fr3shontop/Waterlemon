@@ -45,18 +45,18 @@
 
 ## Stage 2 — Protocol and networking: Status/Ping
 
-- [ ] Create the `protocol` crate.
-- [ ] Create the `networking` crate.
-- [ ] Implement a safe VarInt reader/writer.
-- [ ] Implement TCP packet framing.
-- [ ] Implement the basic protocol types required by handshake/status.
-- [ ] Implement the Handshake parser.
-- [ ] Implement the transition to the Status state.
-- [ ] Implement the Status response with the server JSON.
-- [ ] Implement Ping/Pong.
-- [ ] Add packet size limits, timeouts and disconnect handling.
-- [ ] Add tests for truncated and malformed packets.
-- [ ] Verify the behavior with a Minecraft client or an independent protocol tester.
+- [x] Create the `protocol` crate.
+- [x] Create the `networking` crate.
+- [x] Implement a safe VarInt reader/writer.
+- [x] Implement TCP packet framing.
+- [x] Implement the basic protocol types required by handshake/status.
+- [x] Implement the Handshake parser.
+- [x] Implement the transition to the Status state.
+- [x] Implement the Status response with the server JSON.
+- [x] Implement Ping/Pong.
+- [x] Add packet size limits, timeouts and disconnect handling.
+- [x] Add tests for truncated and malformed packets.
+- [x] Verify the behavior with a Minecraft client or an independent protocol tester.
 
 **Acceptance:** a client/server list can fetch the status and ping; malformed packets cause neither a panic nor uncontrolled memory use.
 
@@ -67,7 +67,7 @@
 - [ ] Implement encryption and compression, if the 26.3 login path requires them.
 - [ ] Implement online session verification according to the official flow.
 - [ ] Define the `PlayerSession` type.
-- [ ] Add connection limits and login timeouts.
+- [ ] Add a connection limit per client address and login timeouts. A limit of 256 connections in total exists since Stage 2.
 - [ ] Handle both clean and faulty disconnects.
 - [ ] Do not log tokens, the shared secret or credentials.
 - [ ] Add tests for states and invalid packet sequences.

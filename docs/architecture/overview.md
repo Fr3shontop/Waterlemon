@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes the target architecture. **So far only `server`, `config` and `common` exist.** Every further crate is created in the stage that needs it, as planned in [TASK.md](../../TASK.md).
+This document describes the target architecture. **So far only `server`, `config`, `common`, `protocol` and `networking` exist.** Every further crate is created in the stage that needs it, as planned in [TASK.md](../../TASK.md).
 
 ## Crates
 
