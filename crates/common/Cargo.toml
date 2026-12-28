@@ -1,6 +1,6 @@
 [package]
 name = "waterlemon-common"
-description = "Typy współdzielone przez crate'y Waterlemon"
+description = "Types shared by the Waterlemon crates"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

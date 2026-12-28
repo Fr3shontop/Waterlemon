@@ -1,64 +1,65 @@
 # CLAUDE.md — Rust Minecraft Server Engine
 
-## 1. Cel projektu
+## 1. Project goal
 
-Tworzymy od podstaw, w języku Rust, niezależny silnik serwera **Minecraft: Java Edition 26.3**. Projekt może inspirować się architekturą i zakresem funkcji [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin), ale nie jest jego forkiem ani kopią kodu.
+We are building an independent **Minecraft: Java Edition 26.3** server engine from scratch in Rust. The project may draw inspiration from the architecture and feature scope of [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin), but it is neither a fork nor a copy of its code.
 
-Docelowo serwer ma:
-- obsługiwać klientów Minecraft Java Edition w zadeklarowanej wersji 26.3;
-- implementować możliwie wiernie mechaniki vanilla;
-- być wydajny, stabilny, bezpieczny i modularny;
-- udostępniać publiczne API oraz SDK do tworzenia pluginów;
-- wspierać pluginy sandboxowane przez WebAssembly;
-- posiadać czytelną dokumentację dla administratorów i developerów pluginów.
+The finished server should:
+- support Minecraft Java Edition clients in the declared version 26.3;
+- implement vanilla mechanics as faithfully as possible;
+- be fast, stable, secure and modular;
+- provide a public API and an SDK for building plugins;
+- support plugins sandboxed through WebAssembly;
+- have clear documentation for administrators and plugin developers.
 
-**Nie deklaruj kompatybilności, której nie potwierdzają testy.** Na początku wspierana jest wyłącznie Java Edition. Bedrock, Bukkit, Spigot, Paper, Fabric i Forge są poza zakresem pierwszych etapów.
+**Do not claim compatibility that tests do not confirm.** Only Java Edition is supported at first. Bedrock, Bukkit, Spigot, Paper, Fabric and Forge are out of scope for the first stages.
 
-## 2. Zasady pracy agenta
+## 2. Working rules for the agent
 
-1. Zanim zmienisz kod, sprawdź aktualną strukturę repozytorium, `TASK.md`, `Cargo.toml`, istniejące testy i dokumentację.
-2. Nie zakładaj, że repozytorium jest puste. Zachowuj istniejące działające rozwiązania.
-3. Realizuj zadania z `TASK.md` małymi, logicznymi krokami. Nie próbuj implementować całego Minecrafta w jednym przebiegu.
-4. Przed rozpoczęciem zadania ustal jego kryteria akceptacji. Po wykonaniu uruchom odpowiednie formatowanie, lint i testy.
-5. Oznaczaj zadanie jako ukończone w `TASK.md` dopiero wtedy, gdy kryteria akceptacji są spełnione i testy przechodzą.
-6. Jeśli brakuje informacji o protokole 26.3, nie zgaduj identyfikatorów pakietów, pól, rejestrów ani formatów. Zdobądź wiarygodne dane wersji i zapisz źródło w dokumentacji.
-7. Jeśli wymaganie jest niejasne lub sprzeczne z protokołem, opisz problem i zaproponuj bezpieczne rozwiązanie zamiast wymyślać zachowanie.
-8. Nie usuwaj testów ani nie osłabiaj ich asercji tylko po to, aby build przeszedł.
-9. Nie zostawiaj atrap, `todo!()`, `unimplemented!()` ani pozornie działających implementacji w ścieżkach oznaczonych jako ukończone. Niedokończone funkcje muszą być jawnie oznaczone i nie mogą powodować fałszywej deklaracji kompatybilności.
-10. Po każdej większej zmianie podsumuj: co zmieniono, jakie testy uruchomiono, wynik oraz znane ograniczenia.
+1. Before changing code, check the current repository structure, `TASK.md`, `Cargo.toml`, the existing tests and the documentation.
+2. Do not assume the repository is empty. Preserve existing solutions that work.
+3. Carry out the tasks in `TASK.md` in small, logical steps. Do not try to implement all of Minecraft in one pass.
+4. Establish a task's acceptance criteria before starting it. When it is done, run the relevant formatting, lint and tests.
+5. Mark a task as complete in `TASK.md` only when its acceptance criteria are met and the tests pass.
+6. If information about the 26.3 protocol is missing, do not guess packet IDs, fields, registries or formats. Obtain reliable data for that version and record the source in the documentation.
+7. If a requirement is unclear or contradicts the protocol, describe the problem and propose a safe solution instead of inventing behavior.
+8. Do not remove tests or weaken their assertions just to make the build pass.
+9. Do not leave stubs, `todo!()`, `unimplemented!()` or seemingly working implementations in paths marked as complete. Unfinished features must be clearly marked and must not lead to false claims of compatibility.
+10. After every larger change, summarize what changed, which tests were run, the result and the known limitations.
+11. Write everything in the repository in English: code, comments, messages, documentation and commits.
 
-## 3. Zasady techniczne
+## 3. Technical rules
 
-- Używaj stabilnego Rust (stable), chyba że konkretna zależność wymaga inaczej.
-- Używaj Cargo Workspace i dziel kod na crate'y według odpowiedzialności.
-- Preferuj bezpieczny Rust. `unsafe` jest dopuszczalne tylko wtedy, gdy jest konieczne, ograniczone do małego modułu, udokumentowane i przetestowane.
-- Nie blokuj wątków Tokio operacjami CPU-heavy ani synchronicznym I/O.
-- Nie używaj `unwrap()`/`expect()` w kodzie obsługującym dane sieciowe lub dane użytkownika. Błędy zwracaj jawnie przez `Result` i własne typy błędów.
-- Waliduj wszystkie dane od klienta: długości, zakresy, UTF-8, enumy, indeksy, rozmiary buforów i limity zasobów.
-- Unikaj nieograniczonych kolejek, alokacji i zadań. Ustalaj limity oraz backpressure.
-- Nie twórz globalnego mutowalnego stanu bez uzasadnienia.
-- API publiczne powinno być minimalne, typowane, udokumentowane i możliwie stabilne.
-- Używaj `cargo fmt`, `cargo clippy --workspace --all-targets --all-features` (jeśli feature'y są dostępne) i `cargo test --workspace`.
-- Dodawaj testy jednostkowe, integracyjne, regresyjne i fuzzing tam, gdzie ma to sens.
+- Use stable Rust unless a specific dependency requires otherwise.
+- Use a Cargo workspace and split the code into crates by responsibility.
+- Prefer safe Rust. `unsafe` is allowed only when it is necessary, confined to a small module, documented and tested.
+- Do not block Tokio threads with CPU-heavy operations or synchronous I/O.
+- Do not use `unwrap()`/`expect()` in code that handles network data or user data. Return errors explicitly through `Result` and dedicated error types.
+- Validate all data from the client: lengths, ranges, UTF-8, enums, indices, buffer sizes and resource limits.
+- Avoid unbounded queues, allocations and tasks. Set limits and apply backpressure.
+- Do not create global mutable state without justification.
+- The public API should be minimal, typed, documented and as stable as possible.
+- Use `cargo fmt`, `cargo clippy --workspace --all-targets --all-features` (if features are available) and `cargo test --workspace`.
+- Add unit, integration and regression tests, and fuzzing where it makes sense.
 
-## 4. Proponowany stack
+## 4. Proposed stack
 
-Wybór zależności powinien być potwierdzony podczas implementacji i zapisany w `Cargo.toml`. Nie dodawaj crate'ów bez potrzeby.
+The choice of dependencies should be confirmed during implementation and recorded in `Cargo.toml`. Do not add crates without a need.
 
-- Async runtime i TCP: `tokio`
-- Serializacja konfiguracji: `serde`, `toml`
-- Logowanie/diagnostyka: `tracing`, `tracing-subscriber`
-- Błędy: `thiserror` (biblioteki), `anyhow` (warstwa aplikacji, jeśli uzasadnione)
-- Plugin WASM: `wasmtime`
-- Interfejs komponentów WASM: WIT / `wit-bindgen` zgodnie z dobraną wersją Wasmtime
-- Testy własnościowe: `proptest`
-- Fuzzing: `cargo-fuzz` w osobnym etapie
+- Async runtime and TCP: `tokio`
+- Configuration serialization: `serde`, `toml`
+- Logging/diagnostics: `tracing`, `tracing-subscriber`
+- Errors: `thiserror` (libraries), `anyhow` (application layer, if justified)
+- WASM plugins: `wasmtime`
+- WASM component interface: WIT / `wit-bindgen`, matching the chosen Wasmtime version
+- Property tests: `proptest`
+- Fuzzing: `cargo-fuzz` in a separate stage
 
-Nie przywiązuj projektu do konkretnej wersji zależności bez sprawdzenia kompatybilności i MSRV.
+Do not tie the project to a specific dependency version without checking compatibility and MSRV.
 
-## 5. Architektura docelowa
+## 5. Target architecture
 
-Przykładowy układ Cargo Workspace (może ewoluować, ale granice odpowiedzialności muszą pozostać jasne):
+An example Cargo workspace layout (it may evolve, but the boundaries of responsibility must stay clear):
 
 ```text
 /
@@ -68,21 +69,21 @@ Przykładowy układ Cargo Workspace (może ewoluować, ale granice odpowiedzialn
 ├── TASK.md
 ├── README.md
 ├── crates/
-│   ├── server/          # binarka, uruchamianie i składanie modułów
-│   ├── config/          # konfiguracja i walidacja
-│   ├── common/          # wspólne typy, UUID, pozycje, wektory
-│   ├── protocol/        # framing, codec, packet types, stany protokołu
-│   ├── networking/      # połączenia, sesje i routing pakietów
-│   ├── auth/            # logowanie i weryfikacja sesji
-│   ├── data/            # rejestry i dane konkretnej wersji Minecrafta
-│   ├── nbt/             # parser i serializer NBT
-│   ├── world/           # chunki, regiony, generowanie i zapis świata
-│   ├── gameplay/        # gracze, encje, tick, mechaniki
-│   ├── commands/        # dispatcher komend i argumenty
-│   ├── permissions/     # uprawnienia i role
-│   ├── plugin-api/      # publiczne typy/API dla pluginów
-│   ├── plugin-runtime/  # lifecycle, sandbox i host functions
-│   └── events/          # zdarzenia i event bus
+│   ├── server/          # binary, startup and module composition
+│   ├── config/          # configuration and validation
+│   ├── common/          # shared types, UUIDs, positions, vectors
+│   ├── protocol/        # framing, codec, packet types, protocol states
+│   ├── networking/      # connections, sessions and packet routing
+│   ├── auth/            # login and session verification
+│   ├── data/            # registries and data of a specific Minecraft version
+│   ├── nbt/             # NBT parser and serializer
+│   ├── world/           # chunks, regions, world generation and storage
+│   ├── gameplay/        # players, entities, tick, mechanics
+│   ├── commands/        # command dispatcher and arguments
+│   ├── permissions/     # permissions and roles
+│   ├── plugin-api/      # public types/API for plugins
+│   ├── plugin-runtime/  # lifecycle, sandbox and host functions
+│   └── events/          # events and event bus
 ├── plugins/
 │   └── examples/
 ├── docs/
@@ -93,156 +94,155 @@ Przykładowy układ Cargo Workspace (może ewoluować, ale granice odpowiedzialn
 └── tests/
 ```
 
-Nie twórz wszystkich crate'ów jako pustych szkieletów na samym początku. Dodawaj je wtedy, gdy pojawia się rzeczywista odpowiedzialność.
+Do not create all crates as empty skeletons at the very beginning. Add them when a real responsibility appears.
 
-### Zasady zależności
+### Dependency rules
 
-- `common` nie może zależeć od `server`.
-- `protocol` nie może zawierać logiki gameplay.
-- `world` nie powinien zależeć od warstwy TCP.
-- `plugin-api` nie może wymagać dostępu do prywatnych struktur serwera.
-- `server` jest warstwą kompozycji i może łączyć pozostałe moduły.
-- Unikaj cyklicznych zależności między crate'ami.
-- Granice modułów egzekwuj przez typy i interfejsy, nie tylko przez strukturę folderów.
+- `common` must not depend on `server`.
+- `protocol` must not contain gameplay logic.
+- `world` should not depend on the TCP layer.
+- `plugin-api` must not require access to private server structures.
+- `server` is the composition layer and may combine the other modules.
+- Avoid dependency cycles between crates.
+- Enforce module boundaries through types and interfaces, not only through the folder structure.
 
-## 6. Model współbieżności
+## 6. Concurrency model
 
-Docelowy podział odpowiedzialności:
+The target split of responsibilities:
 
-- Tokio: sockety, sesje, timeouty, kanały, asynchroniczne I/O.
-- Wątek/taska świata: kontrolowany tick i deterministyczne zmiany stanu świata.
-- Rayon lub dedykowany pool: kosztowne obliczenia CPU, np. generowanie chunków i oświetlenie — dopiero gdy będzie potrzebne i zmierzone.
-- Kanały bounded: komunikacja między siecią, tickiem, światem i workerami.
-- Zapis świata: poza krytyczną ścieżką ticka, z kontrolą spójności i obsługą błędów.
+- Tokio: sockets, sessions, timeouts, channels, asynchronous I/O.
+- World thread/task: a controlled tick and deterministic world state changes.
+- Rayon or a dedicated pool: expensive CPU work, e.g. chunk generation and lighting, only once it is needed and measured.
+- Bounded channels: communication between the network, the tick, the world and workers.
+- World saving: outside the critical tick path, with consistency control and error handling.
 
-Nie zakładaj, że `Arc<Mutex<...>>` wszędzie jest dobrym rozwiązaniem. Dobieraj model własności i synchronizacji do konkretnego przepływu danych. Nie pozwól, aby pojedynczy wolny plugin blokował tick lub całą sieć.
+Do not assume that `Arc<Mutex<...>>` is a good solution everywhere. Choose the ownership and synchronization model for the specific data flow. Do not let a single slow plugin block the tick or the whole network.
 
-## 7. Protokół Minecraft 26.3
+## 7. Minecraft 26.3 protocol
 
-- Wspierana wersja docelowa: **Minecraft: Java Edition 26.3**.
-- Przed implementacją packet ID i formatów ustal dokładny numer protokołu oraz źródła danych właściwe dla tej wersji.
-- Traktuj protokół jako maszynę stanów. Rozdziel co najmniej Handshake, Status, Login, Configuration i Play — zgodnie z rzeczywistą specyfikacją 26.3.
-- Oddziel framing TCP, kompresję, szyfrowanie, codec typów i definicje pakietów.
-- Packet ID zależą od stanu i kierunku; nie używaj jednego globalnego mapowania bez potwierdzenia.
-- Obsługuj VarInt/VarLong, UUID, stringi z limitami, NBT i pozostałe typy zgodnie ze specyfikacją.
-- Parsowanie pakietów musi być odporne na ucięte, niepoprawne i złośliwe dane.
-- Dodaj testy round-trip codeców i testy zgodności z rzeczywistymi klientami.
-- Dane wygenerowane z oficjalnych lub legalnie dostępnych źródeł trzymaj oddzielnie od logiki. Zapisuj wersję źródła i sposób generowania.
-- Nie kopiuj kodu Pumpkin ani innych projektów bez sprawdzenia licencji i obowiązków wynikających z niej.
+- Supported target version: **Minecraft: Java Edition 26.3**.
+- Before implementing packet IDs and formats, establish the exact protocol number and the data sources for that version.
+- Treat the protocol as a state machine. Separate at least Handshake, Status, Login, Configuration and Play, following the actual 26.3 specification.
+- Separate TCP framing, compression, encryption, the type codec and packet definitions.
+- Packet IDs depend on state and direction; do not use a single global mapping without confirmation.
+- Support VarInt/VarLong, UUIDs, strings with limits, NBT and the remaining types according to the specification.
+- Packet parsing must withstand truncated, malformed and malicious data.
+- Add codec round-trip tests and compatibility tests with real clients.
+- Keep data generated from official or legally available sources separate from logic. Record the source version and how it was generated.
+- Do not copy code from Pumpkin or other projects without checking the license and the obligations it brings.
 
-## 8. Plugin system — wymagania
+## 8. Plugin system requirements
 
-Pluginy są ważnym elementem projektu, ale ich runtime należy wdrażać po ustabilizowaniu podstawowego API serwera.
+Plugins are an important part of the project, but their runtime should be introduced after the basic server API has stabilized.
 
-### Pierwszy docelowy runtime: WebAssembly
+### First target runtime: WebAssembly
 
-Preferuj WASM jako podstawowy format pluginów:
-- sandbox i jawne uprawnienia;
-- kontrolowany dostęp do API hosta;
-- limity pamięci, czasu wykonania i liczby zasobów;
-- wersjonowanie interfejsu;
-- kontrolowany lifecycle: discover, load, enable, disable, unload;
-- izolacja błędów pluginu;
-- logowanie, diagnostyka i raportowanie błędów;
-- możliwość odrzucenia pluginu o niezgodnej wersji API.
+Prefer WASM as the primary plugin format:
+- a sandbox and explicit permissions;
+- controlled access to the host API;
+- limits on memory, execution time and the number of resources;
+- interface versioning;
+- a controlled lifecycle: discover, load, enable, disable, unload;
+- isolation of plugin errors;
+- logging, diagnostics and error reporting;
+- the ability to reject a plugin with an incompatible API version.
 
-Zdefiniuj publiczne API przez WIT lub równoważny, wersjonowany kontrakt. Nie wystawiaj bezpośrednio wewnętrznych struktur serwera.
+Define the public API through WIT or an equivalent, versioned contract. Do not expose internal server structures directly.
 
-### API pluginów
+### Plugin API
 
-Docelowo plugin może:
-- rejestrować komendy;
-- subskrybować zdarzenia;
-- anulować zdarzenia, dla których anulowanie jest dozwolone;
-- odczytywać i modyfikować dane gracza w granicach API;
-- wysyłać wiadomości;
-- zarządzać uprawnieniami i konfiguracją;
-- rejestrować zadania/timery;
-- korzystać z ograniczonego API świata.
+Eventually a plugin can:
+- register commands;
+- subscribe to events;
+- cancel events for which cancelling is allowed;
+- read and modify player data within the limits of the API;
+- send messages;
+- manage permissions and configuration;
+- register tasks/timers;
+- use a limited world API.
 
-Każda funkcja API musi mieć opis uprawnień, wątkowości, kosztu, błędów i stabilności.
+Every API function must describe its permissions, threading, cost, errors and stability.
 
 ### Native plugins
 
-Dynamiczne biblioteki natywne nie są domyślnym mechanizmem pluginów. Można je rozważyć później jako świadomie włączaną opcję dla zaufanych administratorów. Wymagają stabilnego ABI, izolacji ryzyka i jasnego ostrzeżenia, że kod natywny może wykonać dowolne operacje procesu.
+Dynamic native libraries are not the default plugin mechanism. They may be considered later as a deliberately enabled option for trusted administrators. They require a stable ABI, risk isolation and a clear warning that native code can perform any operation of the process.
 
-### Kompatybilność
+### Compatibility
 
-Nie deklaruj obsługi Bukkit/Paper/Spigot. Własne API pluginów oznacza własny ekosystem, chyba że osobna warstwa kompatybilności zostanie zaprojektowana i przetestowana.
+Do not claim support for Bukkit/Paper/Spigot. An own plugin API means an own ecosystem, unless a separate compatibility layer is designed and tested.
 
-## 9. Jakość, bezpieczeństwo i wydajność
+## 9. Quality, security and performance
 
-- Każdy parser sieciowy musi mieć limity rozmiaru i testy błędnych danych.
-- Nigdy nie ufaj klientowi w kwestii pozycji, ekwipunku, uprawnień ani wyników akcji.
-- Używaj timeoutów, limitów połączeń, limitów pakietów i ochrony przed resource exhaustion.
-- Sekrety i tokeny nie mogą trafiać do logów.
-- Tryb offline musi być jawnie konfigurowany i opisany jako nieodpowiedni dla publicznych serwerów bez dodatkowych zabezpieczeń.
-- Nie zapisuj świata w sposób, który może utracić dane przy błędzie lub zamknięciu procesu.
-- Wydajność mierz benchmarkami; nie optymalizuj na podstawie intuicji.
-- Dodaj metryki tick time, liczby graczy, ruchu sieciowego, czasu generowania chunków i opóźnień zadań.
-- Używaj testów regresyjnych dla wykrytych błędów.
+- Every network parser must have size limits and tests with malformed data.
+- Never trust the client about position, inventory, permissions or the results of actions.
+- Use timeouts, connection limits, packet limits and protection against resource exhaustion.
+- Secrets and tokens must not end up in logs.
+- Offline mode must be configured explicitly and described as unsuitable for public servers without additional protection.
+- Do not save the world in a way that can lose data on an error or process shutdown.
+- Measure performance with benchmarks; do not optimize by intuition.
+- Add metrics for tick time, player count, network traffic, chunk generation time and task delays.
+- Use regression tests for bugs that were found.
 
-## 10. Standard zakończenia zadania
+## 10. Definition of done
 
-Zadanie można oznaczyć jako ukończone tylko wtedy, gdy:
-1. implementacja realizuje opisane zachowanie;
-2. testy obejmują przypadki poprawne i błędne;
-3. `cargo fmt --all -- --check` przechodzi;
-4. odpowiednie `cargo test` przechodzi;
-5. Clippy nie zgłasza nowych, niewyjaśnionych problemów;
-6. dokumentacja została zaktualizowana;
-7. ograniczenia i brakujące elementy są jawnie opisane.
+A task may be marked as complete only when:
+1. the implementation provides the described behavior;
+2. tests cover both valid and invalid cases;
+3. `cargo fmt --all -- --check` passes;
+4. the relevant `cargo test` passes;
+5. Clippy reports no new, unexplained problems;
+6. the documentation has been updated;
+7. limitations and missing elements are described explicitly.
 
-W podsumowaniu pracy podaj:
-- wykonane zmiany;
-- najważniejsze pliki/crate'y;
-- komendy testowe i ich wyniki;
-- pozostałe problemy;
-- następne zadanie z `TASK.md`.
+In the work summary, provide:
+- the changes made;
+- the most important files/crates;
+- the test commands and their results;
+- the remaining problems;
+- the next task from `TASK.md`.
 
-## 11. Priorytet
+## 11. Priority
 
-Najważniejsze jest zbudowanie małego, działającego i testowalnego serwera krok po kroku. Najpierw poprawne połączenie i Status/Ping, potem Login, następnie minimalny świat i dopiero później rozbudowane mechaniki oraz pluginy. Nie poświęcaj poprawności protokołu, bezpieczeństwa ani jakości architektury dla pozornego szybkiego postępu.
+The most important thing is to build a small, working and testable server step by step. First a correct connection and Status/Ping, then Login, then a minimal world, and only later extended mechanics and plugins. Do not sacrifice protocol correctness, security or architecture quality for seemingly fast progress.
 
+## Git, GitHub and mandatory commits
 
-## Git, GitHub i obowiązkowe commitowanie
+Git is an integral part of the work. Do not postpone committing until the end of the project.
 
-Git jest integralną częścią pracy. Nie odkładaj commitowania na koniec projektu.
+### Working with the repository
+- At the start, check `git status`, the current branch, recent commits and the remote configuration (`git remote -v`).
+- Work in the existing repository and respect its current rules. Do not overwrite other people's uncommitted changes.
+- If the repository has no GitHub remote, do not invent an address. Ask the user for the repository URL or the permissions/information needed to configure it.
+- Do not run `git reset --hard`, `git clean -fd`, a force push or other destructive operations without the user's explicit consent.
+- Do not commit secrets, tokens, passwords, `.env` files, private keys, user data or local build artifacts. Check `.gitignore`.
+- Do not change the history of published commits. Do not use `--force` / `--force-with-lease` unless the user explicitly asks for it and confirms the risk.
 
-### Zasady pracy z repozytorium
-- Na początku sprawdź `git status`, aktualną gałąź, ostatnie commity oraz konfigurację remote (`git remote -v`).
-- Pracuj na istniejącym repozytorium i respektuj jego aktualne zasady. Nie nadpisuj cudzych, niezacommitowanych zmian.
-- Jeśli repozytorium nie ma remote GitHub, nie wymyślaj adresu. Poproś użytkownika o URL repozytorium lub uprawnienia/informacje niezbędne do jego skonfigurowania.
-- Nie wykonuj `git reset --hard`, `git clean -fd`, force push ani innych destrukcyjnych operacji bez wyraźnej zgody użytkownika.
-- Nie commituj sekretów, tokenów, haseł, plików `.env`, prywatnych kluczy, danych użytkowników ani lokalnych artefaktów builda. Sprawdź `.gitignore`.
-- Nie zmieniaj historii opublikowanych commitów. Nie używaj `--force` / `--force-with-lease`, chyba że użytkownik wyraźnie o to poprosi i potwierdzi ryzyko.
-
-### Kiedy i jak commitować
-- Po każdym logicznie zamkniętym, przetestowanym fragmencie pracy utwórz commit.
-- Nie rób jednego ogromnego commita obejmującego wiele niezależnych etapów.
-- Przed commitem uruchom odpowiednie testy, formatowanie i kontrole jakości, co najmniej `cargo fmt --all -- --check` oraz właściwe testy crate'ów; dla zmian obejmujących cały workspace użyj `cargo test --workspace`, jeśli projekt jest już na to gotowy.
-- Sprawdź `git diff` i `git diff --staged`; dodawaj do commita tylko pliki związane z danym zadaniem.
-- Używaj krótkich, konkretnych komunikatów commitów, najlepiej w stylu Conventional Commits, np.:
+### When and how to commit
+- Create a commit after every logically closed, tested piece of work.
+- Do not make one huge commit covering many independent stages.
+- Before committing, run the relevant tests, formatting and quality checks, at least `cargo fmt --all -- --check` and the tests of the affected crates; for changes covering the whole workspace use `cargo test --workspace`, if the project is ready for it.
+- Check `git diff` and `git diff --staged`; add only files related to the given task to the commit.
+- Use short, specific commit messages, preferably in the Conventional Commits style, e.g.:
   - `chore: initialize Rust workspace`
   - `feat(protocol): implement status ping`
   - `test(world): add chunk serialization tests`
   - `docs: document plugin API lifecycle`
   - `fix(networking): handle malformed handshake`
-- Po commicie sprawdź `git status` i podaj użytkownikowi hash oraz krótkie podsumowanie commita.
+- After committing, check `git status` and give the user the hash and a short summary of the commit.
 
-### Push na GitHub
-- Po każdym logicznym etapie, który jest gotowy do publikacji, wypchnij commit na skonfigurowaną gałąź GitHub, jeśli remote i uprawnienia są dostępne.
-- Przed `git push` sprawdź nazwę gałęzi i upstream. Nie wypychaj na `main`/`master`, jeśli repozytorium ma inną ustaloną strategię pracy.
-- Jeśli wymagany jest Pull Request, utwórz go tylko wtedy, gdy dostępne są odpowiednie narzędzia i uprawnienia; w przeciwnym razie podaj komendę/instrukcję dla użytkownika.
-- Jeśli push się nie powiedzie (brak remote, brak autoryzacji, konflikt lub ochrona gałęzi), nie udawaj, że zmiany zostały opublikowane. Zostaw lokalny commit, opisz przyczynę i podaj następny krok.
-- Nigdy nie umieszczaj tokenów ani danych uwierzytelniających w URL remote, logach, commitach ani odpowiedzi.
+### Pushing to GitHub
+- After every logical stage that is ready to publish, push the commit to the configured GitHub branch, if the remote and permissions are available.
+- Before `git push`, check the branch name and upstream. Do not push to `main`/`master` if the repository has a different established workflow.
+- If a Pull Request is required, create it only when the right tools and permissions are available; otherwise give the user the command/instructions.
+- If the push fails (no remote, no authorization, a conflict or branch protection), do not pretend that the changes were published. Leave the local commit, describe the cause and give the next step.
+- Never put tokens or credentials in the remote URL, logs, commits or replies.
 
-### Raport po wykonaniu zadania
-Na końcu każdej sesji podaj:
-1. Co zostało zmienione.
-2. Jakie testy i kontrole uruchomiono oraz ich wynik.
-3. Hash i komunikat commita (jeśli utworzono).
-4. Czy push na GitHub się udał; jeśli tak, podaj gałąź, a jeśli nie — konkretny powód.
-5. Co jest następnym zadaniem z `TASK.md`.
+### Report after a task
+At the end of every session, provide:
+1. What was changed.
+2. Which tests and checks were run and their results.
+3. The commit hash and message (if created).
+4. Whether the push to GitHub succeeded; if so, give the branch, and if not, the specific reason.
+5. What the next task from `TASK.md` is.
 
-Jeżeli użytkownik wyraźnie poprosi o pracę bez commitowania lub bez pushowania, zastosuj się do tej prośby w danym zadaniu.
+If the user explicitly asks for work without committing or without pushing, follow that request for the given task.

@@ -6,14 +6,14 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 pub const HELP: &str = "\
-Waterlemon: serwer Minecraft Java Edition (w budowie)
+Waterlemon: a Minecraft Java Edition server (work in progress)
 
-Użycie: waterlemon [OPCJE]
+Usage: waterlemon [OPTIONS]
 
-Opcje:
-    -c, --config <PLIK>    Plik konfiguracji [domyślnie: server.toml]
-    -h, --help             Pokazuje tę pomoc
-    -V, --version          Pokazuje wersję serwera i docelową wersję gry
+Options:
+    -c, --config <FILE>    Configuration file [default: server.toml]
+    -h, --help             Print this help
+    -V, --version          Print the server version and the target game version
 ";
 
 pub enum Command {
@@ -24,9 +24,9 @@ pub enum Command {
 
 #[derive(Debug, thiserror::Error)]
 pub enum UsageError {
-    #[error("opcja --config wymaga ścieżki do pliku")]
+    #[error("option --config requires a file path")]
     MissingConfigPath,
-    #[error("nieznany argument `{}`", .0.display())]
+    #[error("unknown argument `{}`", .0.display())]
     UnknownArgument(OsString),
 }
 

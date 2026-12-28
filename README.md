@@ -1,51 +1,51 @@
 # Waterlemon
 
-Waterlemon to niezależny silnik serwera dla Minecraft: Java Edition 26.3, pisany od podstaw w języku Rust. Docelowo ma wiernie odtwarzać mechaniki vanilla i udostępniać własne API pluginów uruchamianych w piaskownicy WebAssembly.
+Waterlemon is an independent server engine for Minecraft: Java Edition 26.3, written from scratch in Rust. The goal is to reproduce vanilla mechanics faithfully and to offer its own plugin API, with plugins running in a WebAssembly sandbox.
 
 > NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
 
 ## Status
 
-Projekt jest na wczesnym etapie. Binarka `waterlemon` wczytuje i sprawdza konfigurację oraz zapisuje log startowy. **Nie przyjmuje jeszcze połączeń, więc nie połączy się z nią żaden klient.** Postęp opisuje [TASK.md](TASK.md).
+The project is at an early stage. The `waterlemon` binary loads and validates its configuration and writes a startup log. **It does not accept connections yet, so no client can connect to it.** [TASK.md](TASK.md) tracks the progress.
 
-| Element | Wartość |
+| Item | Value |
 | --- | --- |
-| Wersja docelowa | Minecraft: Java Edition 26.3 |
-| Numer protokołu | 777 |
-| Wersja danych świata (DataVersion) | 5023 |
-| Obsługiwane wersje klienta | żadna, do czasu potwierdzenia testami |
+| Target version | Minecraft: Java Edition 26.3 |
+| Protocol number | 777 |
+| World data version (DataVersion) | 5023 |
+| Supported client versions | none, until tests confirm them |
 
-Pochodzenie tych liczb opisuje dokument [Źródła danych](docs/protocol/data-sources.md).
+[Data sources](docs/protocol/data-sources.md) explains where these numbers come from.
 
-Bedrock Edition oraz zgodność z Bukkit, Spigot, Paper, Fabric i Forge są poza zakresem pierwszych etapów.
+Bedrock Edition and compatibility with Bukkit, Spigot, Paper, Fabric and Forge are out of scope for the first stages.
 
-## Uruchomienie
+## Running
 
-Potrzebny jest aktualny stabilny [Rust](https://rustup.rs/). W katalogu repozytorium wpisz:
+You need a current stable [Rust](https://rustup.rs/). In the repository directory, run:
 
 ```text
 cargo run
 ```
 
-Serwer wczytuje `server.toml` z bieżącego katalogu, zapisuje log startowy i kończy pracę, bo warstwa sieciowa powstanie dopiero w Etapie 2. Inny plik wskazuje opcja `--config`, a pełną listę opcji pokazuje `--help`:
+The server loads `server.toml` from the current directory, writes a startup log and exits, because networking only arrives in Stage 2. `--config` selects another file and `--help` lists all options:
 
 ```text
-cargo run -- --config inny.toml
+cargo run -- --config other.toml
 cargo run -- --help
 ```
 
-Ustawienia i ich wartości domyślne opisuje przykładowy [server.toml](server.toml). Błędna konfiguracja zatrzymuje uruchamianie: komunikat podaje linię i powód, a kod wyjścia to 1.
+The example [server.toml](server.toml) describes the settings and their defaults. An invalid configuration stops the startup: the message gives the line and the reason, and the exit code is 1.
 
-## Dokumentacja
+## Documentation
 
-- [Architektura](docs/architecture/overview.md)
-- [Źródła danych dla 26.3](docs/protocol/data-sources.md)
-- [Decyzje architektoniczne](docs/decisions/README.md)
-- [Roadmapa](TASK.md)
-- [Zasady pracy w repozytorium](CLAUDE.md)
+- [Architecture](docs/architecture/overview.md)
+- [Data sources for 26.3](docs/protocol/data-sources.md)
+- [Architecture decisions](docs/decisions/README.md)
+- [Roadmap](TASK.md)
+- [Working rules for this repository](CLAUDE.md)
 
-## Licencja
+## License
 
-Kod jest dostępny na licencji [GNU GPL w wersji 3](LICENSE) (`GPL-3.0-only`). Uzasadnienie i skutki dla pluginów opisuje [ADR 0003](docs/decisions/0003-licencja.md).
+The code is available under the [GNU GPL version 3](LICENSE) (`GPL-3.0-only`). [ADR 0003](docs/decisions/0003-license.md) gives the reasons and the consequences for plugins.
 
-Licencja nie obejmuje plików Mojang. Repozytorium ich nie zawiera.
+The license does not cover Mojang files. The repository contains none of them.

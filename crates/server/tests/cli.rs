@@ -14,9 +14,9 @@ struct Run {
 /// Creates a separate working directory with the given files for a test.
 fn workdir(test: &str, files: &[(&str, &str)]) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(test);
-    fs::create_dir_all(&dir).expect("katalog testu");
+    fs::create_dir_all(&dir).expect("create the test directory");
     for (name, content) in files {
-        fs::write(dir.join(name), content).expect("plik testu");
+        fs::write(dir.join(name), content).expect("write the test file");
     }
     dir
 }
@@ -27,18 +27,18 @@ fn waterlemon(dir: &Path, args: &[&str]) -> Run {
         .args(args)
         .current_dir(dir)
         .output()
-        .expect("uruchomienie binarki");
+        .expect("run the binary");
     Run {
         code: output.status.code(),
-        stdout: String::from_utf8(output.stdout).expect("stdout w UTF-8"),
-        stderr: String::from_utf8(output.stderr).expect("stderr w UTF-8"),
+        stdout: String::from_utf8(output.stdout).expect("stdout is UTF-8"),
+        stderr: String::from_utf8(output.stderr).expect("stderr is UTF-8"),
     }
 }
 
 #[track_caller]
 fn assert_contains(text: &str, fragments: &[&str]) {
     for fragment in fragments {
-        assert!(text.contains(fragment), "brak {fragment:?} w:\n{text}");
+        assert!(text.contains(fragment), "missing {fragment:?} in:\n{text}");
     }
 }
 

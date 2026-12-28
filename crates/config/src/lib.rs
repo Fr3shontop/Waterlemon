@@ -58,10 +58,10 @@ pub enum LogLevel {
 /// Why the configuration could not be loaded.
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
-    #[error("nie można odczytać pliku konfiguracji {}", path.display())]
+    #[error("cannot read configuration file {}", path.display())]
     Read { path: PathBuf, source: io::Error },
     /// The TOML syntax, a setting name or a value is invalid.
-    #[error("niepoprawna konfiguracja w pliku {}", path.display())]
+    #[error("invalid configuration in {}", path.display())]
     Invalid {
         path: PathBuf,
         source: toml::de::Error,
@@ -88,7 +88,7 @@ fn socket_address<'de, D: Deserializer<'de>>(deserializer: D) -> Result<SocketAd
     let text = String::deserialize(deserializer)?;
     text.parse().map_err(|_| {
         D::Error::custom(format!(
-            "niepoprawny adres `{text}`: podaj adres IP i port, np. `0.0.0.0:25565`"
+            "invalid address `{text}`: expected an IP address and port, e.g. `0.0.0.0:25565`"
         ))
     })
 }

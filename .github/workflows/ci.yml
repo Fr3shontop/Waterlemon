@@ -22,17 +22,17 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Zainstaluj stabilny Rust
+      - name: Install stable Rust
         run: rustup toolchain install stable --profile minimal --component clippy --component rustfmt
-      - name: Sprawdź formatowanie
+      - name: Check formatting
         run: cargo fmt --all -- --check
-      - name: Uruchom Clippy
+      - name: Run Clippy
         run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-      - name: Uruchom testy
+      - name: Run tests
         run: cargo test --workspace --locked
 
   repository:
-    name: Pliki i linki
+    name: Files and links
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -43,11 +43,11 @@ jobs:
       - uses: editorconfig-checker/action-editorconfig-checker@51f63319f592f97930c73d9c46184d20bd206393 # v3.0.0
         with:
           version: v4.1.0
-      - name: Sprawdź zgodność z .editorconfig
+      - name: Check .editorconfig compliance
         run: editorconfig-checker
 
-      # Tylko linki lokalne: awaria cudzej strony nie może psuć CI.
-      - name: Sprawdź linki w dokumentacji
+      # Local links only: an outage of another site must not break CI.
+      - name: Check documentation links
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
           args: --offline --include-fragments --no-progress './**/*.md'

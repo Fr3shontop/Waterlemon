@@ -21,7 +21,7 @@ fn main() -> ExitCode {
     match cli::parse(std::env::args_os().skip(1)) {
         Ok(Command::Help) => print!("{}", cli::HELP),
         Ok(Command::Version) => println!(
-            "waterlemon {SERVER_VERSION} (wersja docelowa: Minecraft Java Edition {}, protokół {})",
+            "waterlemon {SERVER_VERSION} (target version: Minecraft Java Edition {}, protocol {})",
             TARGET_VERSION.name, TARGET_VERSION.protocol
         ),
         Ok(Command::Run { config }) => {
@@ -32,7 +32,7 @@ fn main() -> ExitCode {
         }
         Err(error) => {
             report(&error);
-            eprintln!("Dostępne opcje pokazuje `waterlemon --help`.");
+            eprintln!("Run `waterlemon --help` to list the options.");
             return ExitCode::from(USAGE_ERROR);
         }
     }
@@ -48,13 +48,13 @@ fn run(config_path: &Path) -> Result<(), ConfigError> {
         .init();
 
     info!(
-        "Waterlemon {SERVER_VERSION}, wersja docelowa: Minecraft Java Edition {} (protokół {})",
+        "Waterlemon {SERVER_VERSION}, target version: Minecraft Java Edition {} (protocol {})",
         TARGET_VERSION.name, TARGET_VERSION.protocol
     );
-    info!(path = %config_path.display(), "wczytano konfigurację");
+    info!(path = %config_path.display(), "configuration loaded");
     warn!(
         address = %config.network.address,
-        "serwer nie przyjmuje jeszcze połączeń i kończy pracę: sieć powstanie w Etapie 2"
+        "connections are not accepted yet, exiting: networking arrives in Stage 2"
     );
     Ok(())
 }
@@ -71,10 +71,10 @@ fn max_level(level: LogLevel) -> Level {
 
 /// Prints an error together with its causes.
 fn report(error: &dyn Error) {
-    eprintln!("Błąd: {error}");
+    eprintln!("Error: {error}");
     let mut source = error.source();
     while let Some(cause) = source {
-        eprintln!("Przyczyna: {cause}");
+        eprintln!("Caused by: {cause}");
         source = cause.source();
     }
 }

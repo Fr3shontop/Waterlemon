@@ -1,13 +1,13 @@
-# Przykładowa konfiguracja serwera Waterlemon.
+# Example configuration of the Waterlemon server.
 #
-# Plik pokazuje wartości domyślne, więc każde ustawienie można pominąć.
-# Nieznana nazwa ustawienia jest błędem i zatrzymuje uruchamianie.
+# The file shows the default values, so every setting can be omitted.
+# An unknown setting name is an error and stops the startup.
 
 [network]
-# Adres IP i port serwera. 0.0.0.0 oznacza wszystkie interfejsy IPv4.
-# Na razie adres jest tylko sprawdzany: nasłuchiwanie powstanie w Etapie 2.
+# IP address and port of the server. 0.0.0.0 means all IPv4 interfaces.
+# For now the address is only validated: listening arrives in Stage 2.
 address = "0.0.0.0:25565"
 
 [logging]
-# Najmniej ważne komunikaty w logu: error, warn, info, debug albo trace.
+# The least important messages in the log: error, warn, info, debug or trace.
 level = "info"

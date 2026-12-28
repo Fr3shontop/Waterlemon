@@ -1,68 +1,68 @@
-# Architektura
+# Architecture
 
-Ten dokument opisuje architekturę docelową. **Na razie istnieją tylko `server`, `config` i `common`.** Każdy następny crate powstaje dopiero w etapie, który go potrzebuje, zgodnie z [TASK.md](../../TASK.md).
+This document describes the target architecture. **So far only `server`, `config` and `common` exist.** Every further crate is created in the stage that needs it, as planned in [TASK.md](../../TASK.md).
 
-## Podział na crate'y
+## Crates
 
-Crate `config` leży w `crates/config`, a jego pakiet nazywa się `waterlemon-config`. Pozostałe są nazwane tak samo.
+The `config` crate lives in `crates/config` and its package is called `waterlemon-config`. The others are named the same way.
 
-| Crate | Odpowiedzialność |
+| Crate | Responsibility |
 | --- | --- |
-| `server` | binarka `waterlemon`, uruchamianie i składanie modułów |
-| `config` | wczytywanie i walidacja konfiguracji |
-| `common` | wspólne typy: docelowa wersja gry, później UUID, pozycje i wektory |
-| `protocol` | framing, codec, typy pakietów, stany protokołu |
-| `networking` | połączenia, sesje, routing pakietów |
-| `auth` | logowanie i weryfikacja sesji |
-| `data` | rejestry i dane konkretnej wersji Minecrafta |
-| `nbt` | parser i serializer NBT |
-| `world` | chunki, regiony, generowanie i zapis świata |
-| `gameplay` | gracze, encje, tick, mechaniki |
-| `commands` | dispatcher komend i argumenty |
-| `permissions` | uprawnienia i role |
-| `events` | zdarzenia i event bus |
-| `plugin-api` | publiczne typy dla pluginów |
-| `plugin-runtime` | cykl życia pluginów, sandbox, funkcje hosta |
+| `server` | the `waterlemon` binary, startup and module composition |
+| `config` | loading and validating the configuration |
+| `common` | shared types: the target game version, later UUIDs, positions and vectors |
+| `protocol` | framing, codec, packet types, protocol states |
+| `networking` | connections, sessions, packet routing |
+| `auth` | login and session verification |
+| `data` | registries and data of a specific Minecraft version |
+| `nbt` | NBT parser and serializer |
+| `world` | chunks, regions, world generation and storage |
+| `gameplay` | players, entities, tick, mechanics |
+| `commands` | command dispatcher and arguments |
+| `permissions` | permissions and roles |
+| `events` | events and event bus |
+| `plugin-api` | public types for plugins |
+| `plugin-runtime` | plugin lifecycle, sandbox, host functions |
 
-## Zasady zależności
+## Dependency rules
 
-- `server` jest warstwą kompozycji: może zależeć od wszystkich, od niego nie zależy nikt.
-- `common` nie zależy od żadnego innego crate'a projektu.
-- `protocol` nie zawiera logiki gry, a `world` nie zna warstwy TCP.
-- `plugin-api` nie ujawnia prywatnych struktur serwera.
-- Cykle między crate'ami są niedozwolone.
+- `server` is the composition layer: it may depend on everything, and nothing depends on it.
+- `common` does not depend on any other crate of the project.
+- `protocol` contains no game logic, and `world` knows nothing about the TCP layer.
+- `plugin-api` does not expose private server structures.
+- Cycles between crates are not allowed.
 
-## Droga pakietu
+## The path of a packet
 
 ```text
-TCP → framing → deszyfrowanie i dekompresja → codec → sesja → kanał bounded → tick świata
+TCP → framing → decryption and decompression → codec → session → bounded channel → world tick
 ```
 
-Każda strzałka jest granicą, na której dane mogą zostać odrzucone. Błąd kończy połączenie danego klienta, a nie proces serwera. Odpowiedzi wracają tą samą drogą w odwrotnym kierunku.
+Every arrow is a boundary where data can be rejected. An error ends the connection of that client, not the server process. Responses travel the same path in reverse.
 
-Dokładną kolejność szyfrowania, kompresji i framingu trzeba potwierdzić w źródłach przed implementacją. Powyższy schemat pokazuje podział odpowiedzialności, a nie format bajtów.
+The exact order of encryption, compression and framing must be confirmed in the sources before it is implemented. The diagram shows the split of responsibilities, not the byte format.
 
-### Stany protokołu
+### Protocol states
 
-Oficjalny raport dla 26.3 wymienia pięć stanów: `handshake`, `status`, `login`, `configuration` i `play`. ID pakietu ma znaczenie tylko razem ze stanem i kierunkiem, więc typy w `protocol` muszą uwzględniać wszystkie trzy elementy.
+The official report for 26.3 lists five states: `handshake`, `status`, `login`, `configuration` and `play`. A packet ID only has a meaning together with a state and a direction, so the types in `protocol` must account for all three.
 
-## Współbieżność
+## Concurrency
 
-| Praca | Gdzie działa |
+| Work | Where it runs |
 | --- | --- |
-| Sockety, sesje, timeouty | Tokio |
-| Zmiany stanu świata | jeden właściciel: pętla ticka |
-| Kosztowne obliczenia, np. generowanie chunków | osobna pula wątków, gdy pomiary wykażą potrzebę |
-| Zapis świata | poza ścieżką ticka, z obsługą błędów |
+| Sockets, sessions, timeouts | Tokio |
+| World state changes | a single owner: the tick loop |
+| Expensive computation, e.g. chunk generation | a separate thread pool, once measurements show the need |
+| World saving | outside the tick path, with error handling |
 
-Moduły komunikują się kanałami o ograniczonej pojemności. Dla każdego kanału trzeba określić, co dzieje się po zapełnieniu: oczekiwanie, odrzucenie danych albo rozłączenie klienta.
+Modules communicate through bounded channels. Every channel must define what happens when it is full: waiting, dropping data or disconnecting the client.
 
-## Granice zaufania
+## Trust boundaries
 
-- **Klient** jest niezaufany. Długości, zakresy, UTF-8, enumy i indeksy są sprawdzane przed alokacją i użyciem. Pozycję, ekwipunek i uprawnienia ustala serwer.
-- **Plugin** jest niezaufany. Dostaje tylko przyznane funkcje hosta oraz limity pamięci i czasu.
-- **Konfiguracja i pliki świata** mogą być uszkodzone. Błąd ma być czytelny i nie może prowadzić do cichego nadpisania danych.
+- **The client** is untrusted. Lengths, ranges, UTF-8, enums and indices are checked before allocation and use. The server decides about position, inventory and permissions.
+- **A plugin** is untrusted. It only gets the host functions it was granted, with memory and time limits.
+- **The configuration and world files** may be corrupted. Errors must be readable and must never lead to silently overwriting data.
 
-## Dane wersji
+## Version data
 
-Nazwę i numer protokołu docelowej wersji przechowuje `common`, bo potrzebuje ich wiele crate'ów. Rejestry i pozostałe dane specyficzne dla 26.3 trafiają do `data`, oddzielnie od logiki. Zasady ich pozyskiwania opisują [Źródła danych](../protocol/data-sources.md).
+`common` holds the name and protocol number of the target version, because many crates need them. Registries and other data specific to 26.3 go to `data`, separate from logic. [Data sources](../protocol/data-sources.md) describes how to obtain them.

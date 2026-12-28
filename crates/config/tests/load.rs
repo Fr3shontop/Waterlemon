@@ -10,13 +10,13 @@ use waterlemon_config::{Config, LogLevel};
 /// Writes a test configuration file and returns its path.
 fn config_file(name: &str, content: &[u8]) -> PathBuf {
     let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    fs::write(&path, content).expect("zapis pliku testowego");
+    fs::write(&path, content).expect("write the test file");
     path
 }
 
 /// Loads an invalid file and returns the message with all its causes.
 fn load_error(path: &Path) -> String {
-    let error = Config::load(path).expect_err("plik powinien zostać odrzucony");
+    let error = Config::load(path).expect_err("the file should be rejected");
     let mut message = error.to_string();
     let mut source = error.source();
     while let Some(cause) = source {
@@ -33,7 +33,7 @@ fn reads_every_setting_from_file() {
         b"[network]\naddress = \"127.0.0.1:25570\"\n\n[logging]\nlevel = \"debug\"\n",
     );
 
-    let config = Config::load(&path).expect("poprawny plik");
+    let config = Config::load(&path).expect("valid file");
 
     assert_eq!(config.network.address.to_string(), "127.0.0.1:25570");
     assert_eq!(config.logging.level, LogLevel::Debug);
@@ -43,7 +43,7 @@ fn reads_every_setting_from_file() {
 fn omitted_settings_use_defaults() {
     let path = config_file("empty.toml", b"");
 
-    let config = Config::load(&path).expect("pusty plik jest poprawny");
+    let config = Config::load(&path).expect("an empty file is valid");
 
     assert_eq!(config.network.address.to_string(), "0.0.0.0:25565");
     assert_eq!(config.logging.level, LogLevel::Info);
@@ -53,7 +53,7 @@ fn omitted_settings_use_defaults() {
 fn sample_config_shows_default_values() {
     let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../server.toml");
 
-    let config = Config::load(&sample).expect("poprawny plik przykładowy");
+    let config = Config::load(&sample).expect("valid example file");
 
     assert_eq!(config, Config::default());
 }
@@ -109,7 +109,7 @@ fn invalid_settings_are_rejected_with_location_and_reason() {
         for fragment in expected {
             assert!(
                 message.contains(fragment),
-                "{name}: brak {fragment:?} w: {message}"
+                "{name}: missing {fragment:?} in: {message}"
             );
         }
     }
@@ -117,7 +117,7 @@ fn invalid_settings_are_rejected_with_location_and_reason() {
 
 #[test]
 fn missing_file_error_names_the_path() {
-    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("nie_istnieje.toml");
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("does_not_exist.toml");
 
     assert!(load_error(&path).contains(&path.display().to_string()));
 }

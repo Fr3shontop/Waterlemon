@@ -1,6 +1,6 @@
 [package]
 name = "waterlemon-server"
-description = "Binarka waterlemon: uruchamianie serwera i składanie jego modułów"
+description = "The waterlemon binary: starts the server and composes its modules"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -1,6 +1,6 @@
 [package]
 name = "waterlemon-config"
-description = "Wczytywanie i walidacja konfiguracji serwera Waterlemon"
+description = "Loading and validating the Waterlemon server configuration"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

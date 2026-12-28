@@ -1,7 +1,7 @@
-# Te same końce linii na każdym systemie, niezależnie od core.autocrlf.
+# The same line endings on every system, regardless of core.autocrlf.
 * text=auto eol=lf
 
-# Formaty binarne, których Git nie może konwertować.
+# Binary formats that Git must not convert.
 *.dat binary
 *.mca binary
 *.nbt binary
