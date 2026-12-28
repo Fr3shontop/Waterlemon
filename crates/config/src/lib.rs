@@ -1,11 +1,15 @@
 //! Loading and validating the server configuration.
 
+use std::fs::{self, File};
+use std::io::{self, ErrorKind, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::{fs, io};
 
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
+
+/// The default settings with descriptions for the administrator.
+const DEFAULT_FILE: &str = include_str!("../server.toml");
 
 /// Server configuration.
 ///
@@ -15,6 +19,7 @@ use serde::{Deserialize, Deserializer};
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub network: Network,
+    pub players: Players,
     pub status: Status,
     pub logging: Logging,
 }
@@ -35,6 +40,28 @@ impl Default for Network {
         Self {
             address: "0.0.0.0:25565".into(),
             online_mode: true,
+        }
+    }
+}
+
+/// The `[players]` section.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Players {
+    /// How many players can play at the same time.
+    #[serde(deserialize_with = "number::<_, _, 0, 65535>")]
+    pub max: u16,
+
+    /// How far players see, in chunks. The limits are those of vanilla.
+    #[serde(deserialize_with = "number::<_, _, 2, 32>")]
+    pub view_distance: u8,
+}
+
+impl Default for Players {
+    fn default() -> Self {
+        Self {
+            max: 100,
+            view_distance: 10,
         }
     }
 }
@@ -80,6 +107,8 @@ pub enum LogLevel {
 pub enum ConfigError {
     #[error("cannot read configuration file {}", path.display())]
     Read { path: PathBuf, source: io::Error },
+    #[error("cannot create configuration file {}", path.display())]
+    Create { path: PathBuf, source: io::Error },
     /// The TOML syntax, a setting name or a value is invalid.
     #[error("invalid configuration in {}", path.display())]
     Invalid {
@@ -100,6 +129,24 @@ impl Config {
             source,
         })
     }
+
+    /// Like [`Self::load`], but creates a missing file with the default
+    /// settings. Also returns whether it did.
+    pub fn load_or_create(path: &Path) -> Result<(Self, bool), ConfigError> {
+        match Self::load(path) {
+            Err(ConfigError::Read { source, .. }) if source.kind() == ErrorKind::NotFound => {
+                // Never overwrites a file that appeared in the meantime.
+                File::create_new(path)
+                    .and_then(|mut file| file.write_all(DEFAULT_FILE.as_bytes()))
+                    .map_err(|source| ConfigError::Create {
+                        path: path.to_owned(),
+                        source,
+                    })?;
+                Ok((Self::load(path)?, true))
+            }
+            result => Ok((result?, false)),
+        }
+    }
 }
 
 /// Reads an address and explains the expected format if it is invalid.
@@ -116,4 +163,21 @@ fn address<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Erro
             "invalid address `{text}`: expected a host name or IP address and a port, e.g. `0.0.0.0:25565`"
         )))
     }
+}
+
+/// Reads a number from `MIN` to `MAX`, which must fit into `T`.
+fn number<'de, D, T, const MIN: i64, const MAX: i64>(deserializer: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: TryFrom<i64>,
+{
+    let number = i64::deserialize(deserializer)?;
+    T::try_from(number)
+        .ok()
+        .filter(|_| (MIN..=MAX).contains(&number))
+        .ok_or_else(|| {
+            D::Error::custom(format!(
+                "invalid number `{number}`: expected {MIN} to {MAX}"
+            ))
+        })
 }

@@ -5,7 +5,7 @@ use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use waterlemon_config::{Config, LogLevel};
+use waterlemon_config::{Config, LogLevel, Logging, Network, Players, Status};
 
 /// Writes a test configuration file and returns its path.
 fn config_file(name: &str, content: &[u8]) -> PathBuf {
@@ -26,19 +26,89 @@ fn load_error(path: &Path) -> String {
     message
 }
 
+/// Returns the path of a file that does not exist.
+fn missing_file(name: &str) -> PathBuf {
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    // The last run of the test may have left it.
+    let _ = fs::remove_file(&path);
+    path
+}
+
 #[test]
-fn reads_every_setting_from_file() {
-    let path = config_file(
-        "every_setting.toml",
-        b"[network]\naddress = \"127.0.0.1:25570\"\nonline_mode = false\n\n[status]\nmotd = \"A test\"\n\n[logging]\nlevel = \"debug\"\n",
-    );
+fn missing_file_is_created_with_the_default_settings() {
+    let path = missing_file("created.toml");
 
-    let config = Config::load(&path).expect("valid file");
+    let (config, created) = Config::load_or_create(&path).expect("a writable directory");
+    assert!(created);
+    assert_eq!(config, Config::default());
 
-    assert_eq!(config.network.address.to_string(), "127.0.0.1:25570");
-    assert!(!config.network.online_mode);
-    assert_eq!(config.status.motd, "A test");
-    assert_eq!(config.logging.level, LogLevel::Debug);
+    let (config, created) = Config::load_or_create(&path).expect("a valid file");
+    assert!(!created);
+    assert_eq!(config, Config::default());
+}
+
+#[test]
+fn every_setting_of_the_created_file_can_be_changed() {
+    let path = missing_file("changed.toml");
+    Config::load_or_create(&path).expect("a writable directory");
+    let mut text = fs::read_to_string(&path).expect("the created file");
+    for (default, changed) in [
+        (r#"address = "0.0.0.0:25565""#, r#"address = "[::1]:25570""#),
+        ("online_mode = true", "online_mode = false"),
+        ("max = 100", "max = 5"),
+        ("view_distance = 10", "view_distance = 32"),
+        (r#"motd = "A Waterlemon server""#, r#"motd = "Zażółć""#),
+        (r#"level = "info""#, r#"level = "debug""#),
+    ] {
+        assert_eq!(text.matches(default).count(), 1, "{default}");
+        text = text.replace(default, changed);
+    }
+    let expected = Config {
+        network: Network {
+            address: "[::1]:25570".into(),
+            online_mode: false,
+        },
+        players: Players {
+            max: 5,
+            view_distance: 32,
+        },
+        status: Status {
+            motd: "Zażółć".into(),
+        },
+        logging: Logging {
+            level: LogLevel::Debug,
+        },
+    };
+
+    // Editors on Windows may add a byte order mark and other line endings.
+    let from_windows = format!("\u{feff}{}", text.replace('\n', "\r\n"));
+    for text in [text, from_windows] {
+        fs::write(&path, text).expect("a writable file");
+        let (config, created) = Config::load_or_create(&path).expect("a valid file");
+        assert!(!created);
+        assert_eq!(config, expected);
+    }
+}
+
+#[test]
+fn invalid_file_is_not_replaced() {
+    let content = b"[players]\nmax = many\n";
+    let path = config_file("not_replaced.toml", content);
+
+    assert!(Config::load_or_create(&path).is_err());
+
+    assert_eq!(fs::read(&path).expect("the same file"), content);
+}
+
+#[test]
+fn error_names_the_file_that_cannot_be_created() {
+    let path = missing_file("no such directory/server.toml");
+
+    let error = Config::load_or_create(&path).expect_err("no directory");
+
+    let message = error.to_string();
+    assert!(message.contains("create"), "{message}");
+    assert!(message.contains(&path.display().to_string()), "{message}");
 }
 
 #[test]
@@ -52,6 +122,8 @@ fn omitted_settings_use_defaults() {
         config.network.online_mode,
         "players are verified by default"
     );
+    assert_eq!(config.players.max, 100);
+    assert_eq!(config.players.view_distance, 10);
     assert_eq!(config.status.motd, "A Waterlemon server");
     assert_eq!(config.logging.level, LogLevel::Info);
 }
@@ -69,15 +141,6 @@ fn address_can_be_a_host_name_or_an_ip() {
 }
 
 #[test]
-fn sample_config_shows_default_values() {
-    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../server.toml");
-
-    let config = Config::load(&sample).expect("valid example file");
-
-    assert_eq!(config, Config::default());
-}
-
-#[test]
 fn invalid_settings_are_rejected_with_location_and_reason() {
     // Last column: the line number and a fragment that explains the problem.
     let address = |text: &str| format!("[network]\naddress = {text}\n");
@@ -88,6 +151,11 @@ fn invalid_settings_are_rejected_with_location_and_reason() {
             "network_key",
             "[network]\nadres = \"[::]:1\"\n".into(),
             ["line 2", "adres"],
+        ),
+        (
+            "players_key",
+            "[players]\nmx = 1\n".into(),
+            ["line 2", "mx"],
         ),
         (
             "status_key",
@@ -119,6 +187,26 @@ fn invalid_settings_are_rejected_with_location_and_reason() {
             "ipv6_without_brackets",
             address("\"::1:25565\""),
             ["line 2", "0.0.0.0:25565"],
+        ),
+        (
+            "too_many_players",
+            "[players]\nmax = 65536\n".into(),
+            ["line 2", "0 to 65535"],
+        ),
+        (
+            "fewer_than_no_players",
+            "[players]\nmax = -1\n".into(),
+            ["line 2", "0 to 65535"],
+        ),
+        (
+            "short_view",
+            "[players]\nview_distance = 1\n".into(),
+            ["line 2", "2 to 32"],
+        ),
+        (
+            "far_view",
+            "[players]\nview_distance = 33\n".into(),
+            ["line 2", "2 to 32"],
         ),
         (
             "level",

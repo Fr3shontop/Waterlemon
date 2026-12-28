@@ -22,9 +22,8 @@ use crate::cli::Command;
 
 const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-const MAX_PLAYERS: u16 = 100;
-/// How far players see, in chunks.
-const VIEW_DISTANCE: u8 = 10;
+/// Used without `--config`.
+const DEFAULT_CONFIG: &str = "server.toml";
 
 /// Exit code for invalid usage, as is customary for Unix tools.
 const USAGE_ERROR: u8 = 2;
@@ -52,7 +51,7 @@ fn main() -> ExitCode {
             TARGET_VERSION.name, TARGET_VERSION.protocol
         ),
         Ok(Command::Run { config }) => {
-            if let Err(error) = run(&config) {
+            if let Err(error) = run(config.as_deref()) {
                 report(&error);
                 return ExitCode::FAILURE;
             }
@@ -67,8 +66,12 @@ fn main() -> ExitCode {
 }
 
 /// Loads the configuration, enables logging and runs the server.
-fn run(config_path: &Path) -> Result<(), ServerError> {
-    let config = Config::load(config_path)?;
+fn run(config_path: Option<&Path>) -> Result<(), ServerError> {
+    // A missing file that was named explicitly is rather a typo.
+    let (config, created) = match config_path {
+        Some(path) => (Config::load(path)?, false),
+        None => Config::load_or_create(Path::new(DEFAULT_CONFIG))?,
+    };
 
     tracing_subscriber::fmt()
         .with_max_level(max_level(config.logging.level))
@@ -78,7 +81,12 @@ fn run(config_path: &Path) -> Result<(), ServerError> {
         "Waterlemon {SERVER_VERSION}, target version: Minecraft Java Edition {} (protocol {})",
         TARGET_VERSION.name, TARGET_VERSION.protocol
     );
-    info!(path = %config_path.display(), "configuration loaded");
+    let path = config_path.unwrap_or(Path::new(DEFAULT_CONFIG)).display();
+    if created {
+        info!(%path, "configuration file created with the default settings");
+    } else {
+        info!(%path, "configuration loaded");
+    }
 
     Runtime::new()
         .map_err(ServerError::Runtime)?
@@ -105,7 +113,7 @@ async fn serve(config: Config) -> Result<(), ServerError> {
             protocol: TARGET_VERSION.protocol,
         },
         players: Players {
-            max: MAX_PLAYERS,
+            max: config.players.max,
             online: 0,
         },
         description: config.status.motd,
@@ -114,7 +122,7 @@ async fn serve(config: Config) -> Result<(), ServerError> {
         status,
         authentication: authentication(config.network.online_mode)?,
         world: World::flat(),
-        view_distance: VIEW_DISTANCE,
+        view_distance: config.players.view_distance,
     };
     let server = Server::bind(&config.network.address, settings).await?;
     info!("listening on {}", server.local_address());

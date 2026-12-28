@@ -8,16 +8,16 @@ Waterlemon is an independent server engine for Minecraft: Java Edition 26.3, wri
 
 ## Status
 
-The project is at an early stage. The server appears in the client's server list with its description and ping. Players can log in with a verified account, but **there is no world yet**, so they are disconnected with a message right after the login. [TASK.md](TASK.md) tracks the progress.
+The project is at an early stage. Players can join with the official client and walk around, but **there is only a flat test world** without terrain, saving and game mechanics, and the players do not see each other yet. [TASK.md](TASK.md) tracks the progress.
 
 | Item | Value |
 | --- | --- |
 | Target version | Minecraft: Java Edition 26.3 |
 | Protocol number | 777 |
 | World data version (DataVersion) | 5023 |
-| Supported client versions | 26.3, server list and login only |
+| Supported client versions | 26.3 |
 
-[Data sources](docs/protocol/data-sources.md) explains where these numbers come from. [Handshake and Status](docs/protocol/handshake-and-status.md) describes what works and how it was verified.
+[Data sources](docs/protocol/data-sources.md) explains where these numbers come from. [Configuration and Play](docs/protocol/configuration-and-play.md) describes what works and how it was verified.
 
 Bedrock Edition and compatibility with Bukkit, Spigot, Paper, Fabric and Forge are out of scope for the first stages.
 
@@ -29,16 +29,29 @@ You need a current stable [Rust](https://rustup.rs/) and a C compiler, e.g. `bui
 cargo run
 ```
 
-The server loads `server.toml` from the current directory and listens on port 25565 until you press Ctrl+C. To see it in the game, start Minecraft 26.3 on the same computer and add a server with the address `localhost`.
+The server listens on port 25565 until you press Ctrl+C. To see it in the game, start Minecraft 26.3 on the same computer and add a server with the address `localhost`.
 
-`--config` selects another file and `--help` lists all options:
+### Configuration
+
+The first start creates `server.toml` in the current directory. The file is the same on Windows and Linux and describes every setting:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `network.address` | `"0.0.0.0:25565"` | where players connect to |
+| `network.online_mode` | `true` | whether Mojang must confirm the account of every player |
+| `players.max` | `100` | how many players can play at the same time |
+| `players.view_distance` | `10` | how far players see, in chunks |
+| `status.motd` | `"A Waterlemon server"` | the text in the server list |
+| `logging.level` | `"info"` | how much to log |
+
+Restart the server after a change. An invalid file stops the start: the message gives the line and the reason, and the exit code is 1.
+
+`--config` selects another file, which must exist, and `--help` lists all options:
 
 ```text
 cargo run -- --config other.toml
 cargo run -- --help
 ```
-
-The example [server.toml](server.toml) describes the settings and their defaults. An invalid configuration stops the startup: the message gives the line and the reason, and the exit code is 1.
 
 ## Documentation
 
@@ -46,6 +59,7 @@ The example [server.toml](server.toml) describes the settings and their defaults
 - [Data sources for 26.3](docs/protocol/data-sources.md)
 - [Handshake and Status](docs/protocol/handshake-and-status.md)
 - [Login](docs/protocol/login.md)
+- [Configuration and Play](docs/protocol/configuration-and-play.md)
 - [NBT](docs/protocol/nbt.md)
 - [Architecture decisions](docs/decisions/README.md)
 - [Roadmap](TASK.md)

@@ -9,7 +9,8 @@
 *.key
 *.pem
 
-# Data of a running server
+# Configuration and data of a running server
+/server.toml
 /run/
 *.log
 

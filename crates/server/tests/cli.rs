@@ -158,7 +158,7 @@ fn server_list_shows_the_configured_server() {
         "default_config",
         &[(
             "server.toml",
-            "[network]\naddress = \"localhost:0\"\n\n[status]\nmotd = \"From server.toml\"\n",
+            "[network]\naddress = \"localhost:0\"\n\n[players]\nmax = 7\n\n[status]\nmotd = \"From server.toml\"\n",
         )],
     );
 
@@ -169,7 +169,7 @@ fn server_list_shows_the_configured_server() {
         &server.status(),
         &[
             r#""version":{"name":"26.3","protocol":777}"#,
-            r#""players":{"max":100,"online":0}"#,
+            r#""players":{"max":7,"online":0}"#,
             r#""description":"From server.toml""#,
         ],
     );
@@ -279,8 +279,41 @@ fn invalid_config_stops_startup_with_readable_error() {
 fn missing_config_stops_startup_with_readable_error() {
     let dir = workdir("missing_config", &[]);
 
-    let run = waterlemon(&dir, &[]);
+    let run = waterlemon(&dir, &["--config", "other.toml"]);
 
     assert_eq!(run.code, Some(1), "{}", run.stdout);
-    assert_contains(&run.stderr, &["server.toml"]);
+    assert_contains(&run.stderr, &["other.toml"]);
+    assert!(!dir.join("other.toml").exists());
+}
+
+#[test]
+fn first_start_creates_the_default_config() {
+    let dir = workdir("first_start", &[]);
+    let file = dir.join("server.toml");
+    // The last run of the test left it.
+    let _ = fs::remove_file(&file);
+
+    // This server uses the default port. Whether that is free does not matter,
+    // because the test only reads the log from before.
+    let mut process = command(&dir, &[])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("run the binary");
+    let log = BufReader::new(process.stdout.take().expect("a piped stdout"));
+    let created = log
+        .lines()
+        .map(|line| line.expect("UTF-8"))
+        .any(|line| line.contains("created") && line.contains("server.toml"));
+    let _ = process.kill();
+    let _ = process.wait();
+    assert!(created);
+
+    let config = fs::read_to_string(&file).expect("the created file");
+    let default = "address = \"0.0.0.0:25565\"";
+    assert_contains(&config, &[default]);
+    let config = config.replace(default, "address = \"127.0.0.1:0\"");
+    fs::write(&file, config).expect("a writable file");
+    let server = RunningServer::start(&dir, &[]);
+    assert!(!server.log.contains("created"), "{}", server.log);
 }

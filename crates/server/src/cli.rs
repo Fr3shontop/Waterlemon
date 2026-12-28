@@ -11,7 +11,7 @@ Waterlemon: a Minecraft Java Edition server (work in progress)
 Usage: waterlemon [OPTIONS]
 
 Options:
-    -c, --config <FILE>    Configuration file [default: server.toml]
+    -c, --config <FILE>    Configuration file [default: server.toml, created if missing]
     -h, --help             Print this help
     -V, --version          Print the server version and the target game version
 ";
@@ -19,7 +19,10 @@ Options:
 pub enum Command {
     Help,
     Version,
-    Run { config: PathBuf },
+    /// Without a path, the default file is used.
+    Run {
+        config: Option<PathBuf>,
+    },
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -32,7 +35,7 @@ pub enum UsageError {
 
 /// Parses the arguments, without the program name.
 pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command, UsageError> {
-    let mut config = OsString::from("server.toml");
+    let mut config = None;
 
     while let Some(arg) = args.next() {
         let path = match arg.to_str() {
@@ -44,12 +47,9 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command, UsageE
                 None => return Err(UsageError::UnknownArgument(arg)),
             },
         };
-        config = path
-            .filter(|path| !path.is_empty())
-            .ok_or(UsageError::MissingConfigPath)?;
+        let path = path.filter(|path| !path.is_empty());
+        config = Some(path.ok_or(UsageError::MissingConfigPath)?.into());
     }
 
-    Ok(Command::Run {
-        config: config.into(),
-    })
+    Ok(Command::Run { config })
 }

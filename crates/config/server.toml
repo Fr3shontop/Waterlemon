@@ -1,0 +1,34 @@
+# Configuration of the Waterlemon server.
+#
+# The server creates this file with the default settings when it does not exist.
+# Restart the server after a change. Settings can be omitted, then they have the
+# default values. A misspelled name or a wrong value stops the start with
+# a message that names the line.
+
+[network]
+# Where players connect to: an IP address or host name and a port.
+#   "0.0.0.0:25565"    all IPv4 networks of this computer
+#   "localhost:25565"  only this computer
+address = "0.0.0.0:25565"
+
+# Whether Mojang must confirm the account of every player.
+# With false, anyone can join under any name, even under yours, and the
+# connections are not encrypted. Do not make such a server public.
+online_mode = true
+
+[players]
+# How many players can play at the same time, from 0 to 65535.
+max = 100
+
+# How far players see, in chunks, from 2 to 32. A chunk is 16 blocks wide.
+# Twice the distance means about four times as many chunks for every player.
+view_distance = 10
+
+[status]
+# The text under the server name in the server list of the game.
+motd = "A Waterlemon server"
+
+[logging]
+# How much to log: "error", "warn", "info", "debug" or "trace", from only
+# errors to every detail.
+level = "info"
