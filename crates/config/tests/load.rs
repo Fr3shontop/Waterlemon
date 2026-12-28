@@ -30,12 +30,13 @@ fn load_error(path: &Path) -> String {
 fn reads_every_setting_from_file() {
     let path = config_file(
         "every_setting.toml",
-        b"[network]\naddress = \"127.0.0.1:25570\"\n\n[status]\nmotd = \"A test\"\n\n[logging]\nlevel = \"debug\"\n",
+        b"[network]\naddress = \"127.0.0.1:25570\"\nonline_mode = false\n\n[status]\nmotd = \"A test\"\n\n[logging]\nlevel = \"debug\"\n",
     );
 
     let config = Config::load(&path).expect("valid file");
 
     assert_eq!(config.network.address.to_string(), "127.0.0.1:25570");
+    assert!(!config.network.online_mode);
     assert_eq!(config.status.motd, "A test");
     assert_eq!(config.logging.level, LogLevel::Debug);
 }
@@ -47,6 +48,10 @@ fn omitted_settings_use_defaults() {
     let config = Config::load(&path).expect("an empty file is valid");
 
     assert_eq!(config.network.address.to_string(), "0.0.0.0:25565");
+    assert!(
+        config.network.online_mode,
+        "players are verified by default"
+    );
     assert_eq!(config.status.motd, "A Waterlemon server");
     assert_eq!(config.logging.level, LogLevel::Info);
 }

@@ -5,9 +5,9 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::time::{Instant, sleep, timeout};
-use waterlemon_networking::Server;
+use waterlemon_networking::{Authentication, Server};
 use waterlemon_protocol::status::{Players, ServerStatus, Version};
 
 /// Captured from the official 26.3 client code: protocol 777, `localhost`, port
@@ -29,7 +29,7 @@ fn status() -> ServerStatus {
 }
 
 async fn start() -> SocketAddr {
-    let server = Server::bind("127.0.0.1:0", &status())
+    let server = Server::bind("127.0.0.1:0", &status(), Authentication::Offline)
         .await
         .expect("a free port");
     let address = server.local_address();
@@ -39,6 +39,18 @@ async fn start() -> SocketAddr {
 
 async fn connect(address: SocketAddr) -> TcpStream {
     TcpStream::connect(address)
+        .await
+        .expect("the server accepts connections")
+}
+
+/// Connects from the address 127.0.0.`host`.
+async fn connect_from(host: u8, address: SocketAddr) -> TcpStream {
+    let socket = TcpSocket::new_v4().expect("a socket");
+    socket
+        .bind(([127, 0, 0, host], 0).into())
+        .expect("a local address");
+    socket
+        .connect(address)
         .await
         .expect("the server accepts connections")
 }
@@ -125,15 +137,6 @@ async fn second_status_request_ends_the_connection() {
 }
 
 #[tokio::test]
-async fn login_is_refused_until_it_is_implemented() {
-    let mut handshake = HANDSHAKE.to_vec();
-    for intent in [2, 3] {
-        *handshake.last_mut().expect("the intent") = intent;
-        assert_eq!(exchange(start().await, &handshake).await, b"");
-    }
-}
-
-#[tokio::test]
 async fn invalid_data_ends_only_that_connection() {
     let address = start().await;
     let after_handshake = |bytes: &[u8]| [HANDSHAKE, bytes].concat();
@@ -180,10 +183,12 @@ async fn slow_client_is_disconnected_after_30_seconds() {
 async fn connections_over_the_limit_wait_for_a_free_slot() {
     let address = start().await;
     let mut idle = Vec::new();
-    for _ in 0..256 {
-        idle.push(connect(address).await);
+    for host in 1..=16 {
+        for _ in 0..16 {
+            idle.push(connect_from(host, address).await);
+        }
     }
-    let mut waiting = connect(address).await;
+    let mut waiting = connect_from(17, address).await;
     waiting
         .write_all(&[HANDSHAKE, PING].concat())
         .await
@@ -202,8 +207,39 @@ async fn connections_over_the_limit_wait_for_a_free_slot() {
 }
 
 #[tokio::test]
+async fn one_address_cannot_take_every_slot() {
+    let address = start().await;
+    let mut idle = Vec::new();
+    for _ in 0..16 {
+        idle.push(connect(address).await);
+    }
+
+    assert_eq!(exchange_lossy(address, 1).await, b"");
+    assert_eq!(exchange_lossy(address, 2).await, PING);
+
+    // The place becomes free once the server notices the disconnect.
+    idle.pop();
+    timeout(Duration::from_secs(5), async {
+        while exchange_lossy(address, 1).await != PING {
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("a free place");
+}
+
+/// Pings from the address 127.0.0.`host`. The server may refuse to read.
+async fn exchange_lossy(address: SocketAddr, host: u8) -> Vec<u8> {
+    let mut stream = connect_from(host, address).await;
+    let _ = stream.write_all(&[HANDSHAKE, PING].concat()).await;
+    timeout(Duration::from_secs(5), read_to_end(&mut stream))
+        .await
+        .expect("the server disconnects")
+}
+
+#[tokio::test]
 async fn localhost_means_ipv4_like_for_the_client() {
-    let server = Server::bind("localhost:0", &status())
+    let server = Server::bind("localhost:0", &status(), Authentication::Offline)
         .await
         .expect("a free port");
 
@@ -215,7 +251,7 @@ async fn occupied_port_is_reported_with_the_address() {
     let occupied = TcpListener::bind("127.0.0.1:0").await.expect("a free port");
     let address = occupied.local_addr().expect("a bound socket").to_string();
 
-    let error = Server::bind(&address, &status())
+    let error = Server::bind(&address, &status(), Authentication::Offline)
         .await
         .err()
         .expect("the port is taken");
@@ -230,5 +266,9 @@ async fn status_too_long_for_the_client_is_reported_before_listening() {
         ..status()
     };
 
-    assert!(Server::bind("127.0.0.1:0", &status).await.is_err());
+    assert!(
+        Server::bind("127.0.0.1:0", &status, Authentication::Offline)
+            .await
+            .is_err()
+    );
 }

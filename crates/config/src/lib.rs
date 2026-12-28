@@ -26,12 +26,15 @@ pub struct Network {
     /// Host name or IP address and port the server accepts connections on.
     #[serde(deserialize_with = "address")]
     pub address: String,
+    /// Whether players must prove the ownership of their Minecraft account.
+    pub online_mode: bool,
 }
 
 impl Default for Network {
     fn default() -> Self {
         Self {
             address: "0.0.0.0:25565".into(),
+            online_mode: true,
         }
     }
 }

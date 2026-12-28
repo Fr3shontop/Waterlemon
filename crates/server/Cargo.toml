@@ -15,6 +15,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
+waterlemon-auth.workspace = true
 waterlemon-common.workspace = true
 waterlemon-config.workspace = true
 waterlemon-networking.workspace = true

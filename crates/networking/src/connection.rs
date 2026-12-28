@@ -1,15 +1,16 @@
-//! The conversation with a single client.
+//! Exchanging whole packets with a client.
 
 use std::io;
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use waterlemon_auth::{InvalidAnswer, SessionError, SharedSecret};
+use waterlemon_protocol::compression::{self, CompressionError};
+use waterlemon_protocol::encryption::{Decryptor, Encryptor};
 use waterlemon_protocol::frame::{self, Frame, FrameError};
-use waterlemon_protocol::handshake::{Intent, Intention};
-use waterlemon_protocol::status::{Clientbound, Serverbound};
 use waterlemon_protocol::{DecodeError, EncodeError};
 
-/// The longest packet accepted from a client that has not logged in. This also
-/// bounds the memory used by a connection.
+/// The longest packet accepted from a client that has not started playing. This
+/// also bounds the memory used by a connection.
 ///
 /// The largest valid one is a handshake with 787 bytes: three VarInts of 5
 /// bytes, a host name of 5 + 3 * 255 bytes and a port of 2 bytes.
@@ -24,85 +25,87 @@ pub enum ConnectionError {
     TimedOut,
     #[error("the client disconnected in the middle of a packet")]
     Truncated,
+    #[error("the client disconnected during login")]
+    LoginAborted,
     #[error("invalid frame: {0}")]
     Frame(#[from] FrameError),
+    #[error("invalid compressed packet: {0}")]
+    Compression(#[from] CompressionError),
     #[error("invalid packet: {0}")]
     Decode(#[from] DecodeError),
     #[error("cannot encode a packet: {0}")]
     Encode(#[from] EncodeError),
     #[error("the client requested the status twice")]
     RepeatedStatusRequest,
-    #[error("login is not supported yet")]
-    LoginNotSupported,
-}
-
-/// Talks to a client until either side ends the connection.
-///
-/// `status_response` is an encoded packet.
-pub async fn serve_client(
-    stream: impl AsyncRead + AsyncWrite + Unpin,
-    status_response: &[u8],
-) -> Result<(), ConnectionError> {
-    let mut connection = Connection {
-        stream,
-        received: Vec::with_capacity(MAX_PACKET_LENGTH),
-    };
-    let Some(packet) = connection.receive().await? else {
-        return Ok(());
-    };
-    match Intention::decode(&packet)?.intent {
-        Intent::Status => serve_status(connection, status_response).await,
-        Intent::Login | Intent::Transfer => Err(ConnectionError::LoginNotSupported),
-    }
-}
-
-/// Like vanilla, answers one status request and disconnects after a ping.
-async fn serve_status(
-    mut connection: Connection<impl AsyncRead + AsyncWrite + Unpin>,
-    status_response: &[u8],
-) -> Result<(), ConnectionError> {
-    let mut answered = false;
-    while let Some(packet) = connection.receive().await? {
-        match Serverbound::decode(&packet)? {
-            Serverbound::StatusRequest if answered => {
-                return Err(ConnectionError::RepeatedStatusRequest);
-            }
-            Serverbound::StatusRequest => {
-                connection.send(status_response).await?;
-                answered = true;
-            }
-            Serverbound::PingRequest { time } => {
-                let pong = Clientbound::PongResponse { time }.encode()?;
-                connection.send(&pong).await?;
-                connection.stream.shutdown().await?;
-                return Ok(());
-            }
-        }
-    }
-    Ok(())
+    #[error("the client sent a packet that does not belong here")]
+    UnexpectedPacket,
+    #[error("the client uses the incompatible protocol {0}")]
+    IncompatibleVersion(i32),
+    #[error("the client was transferred from another server")]
+    Transferred,
+    #[error("the player name is invalid")]
+    InvalidName,
+    #[error(transparent)]
+    InvalidAnswer(#[from] InvalidAnswer),
+    #[error("Mojang does not confirm the player {name}")]
+    NotVerified { name: String },
+    #[error("cannot verify the player: {0}")]
+    Session(#[from] SessionError),
+    #[error("the system does not provide random numbers: {0}")]
+    Random(#[from] getrandom::Error),
+    #[error("a background task failed: {0}")]
+    Task(#[from] tokio::task::JoinError),
 }
 
 /// Turns a byte stream into packets.
-struct Connection<S> {
+pub struct Connection<S> {
     stream: S,
-    /// Bytes that do not form a processed packet yet.
+    /// Decrypted bytes that do not form a processed packet yet.
     received: Vec<u8>,
+    ciphers: Option<(Encryptor, Decryptor)>,
+    compression_threshold: Option<usize>,
 }
 
 impl<S: AsyncRead + AsyncWrite + Unpin> Connection<S> {
+    pub fn new(stream: S) -> Self {
+        Self {
+            stream,
+            received: Vec::with_capacity(MAX_PACKET_LENGTH),
+            ciphers: None,
+            compression_threshold: None,
+        }
+    }
+
+    /// Encrypts everything sent from now on and decrypts everything received
+    /// after the last returned packet.
+    pub fn enable_encryption(&mut self, secret: &SharedSecret) {
+        let mut decryptor = Decryptor::new(secret.as_bytes());
+        decryptor.decrypt(&mut self.received);
+        self.ciphers = Some((Encryptor::new(secret.as_bytes()), decryptor));
+    }
+
+    /// Compresses packets of at least `threshold` bytes from now on.
+    pub fn enable_compression(&mut self, threshold: usize) {
+        self.compression_threshold = Some(threshold);
+    }
+
     /// Waits for the next packet. Returns `None` if the client disconnected
     /// between packets.
-    async fn receive(&mut self) -> Result<Option<Vec<u8>>, ConnectionError> {
+    pub async fn receive(&mut self) -> Result<Option<Vec<u8>>, ConnectionError> {
         loop {
             if let Some(Frame { payload, rest }) = frame::split(&self.received, MAX_PACKET_LENGTH)?
             {
-                let packet = payload.to_vec();
+                let packet = match self.compression_threshold {
+                    Some(threshold) => compression::decode(payload, threshold, MAX_PACKET_LENGTH)?,
+                    None => payload.to_vec(),
+                };
                 let processed = self.received.len() - rest.len();
                 self.received.drain(..processed);
                 return Ok(Some(packet));
             }
             // Only reached with less than one frame stored, so the buffer
             // cannot grow without a limit.
+            let stored = self.received.len();
             if self.stream.read_buf(&mut self.received).await? == 0 {
                 return if self.received.is_empty() {
                     Ok(None)
@@ -110,61 +113,35 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Connection<S> {
                     Err(ConnectionError::Truncated)
                 };
             }
+            if let Some((_, decryptor)) = &mut self.ciphers {
+                decryptor.decrypt(&mut self.received[stored..]);
+            }
         }
     }
 
-    async fn send(&mut self, packet: &[u8]) -> Result<(), ConnectionError> {
-        self.stream.write_all(&frame::encode(packet)?).await?;
+    pub async fn send(&mut self, packet: &[u8]) -> Result<(), ConnectionError> {
+        let mut bytes = match self.compression_threshold {
+            Some(threshold) => frame::encode(&compression::encode(packet, threshold)?)?,
+            None => frame::encode(packet)?,
+        };
+        if let Some((encryptor, _)) = &mut self.ciphers {
+            encryptor.encrypt(&mut bytes);
+        }
+        self.stream.write_all(&bytes).await?;
         Ok(())
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use proptest::prelude::*;
-
-    use super::*;
-
-    const HANDSHAKE: &[u8] = b"\x10\x00\x89\x06\x09localhost\x63\xDD\x01";
-    const STATUS_RESPONSE: &[u8] = b"\x00\x02{}";
-
-    /// Serves a client that sends `input` and disconnects. Runs in the calling
-    /// thread, so a panic fails the test.
-    fn serve(input: &[u8]) -> (Result<(), ConnectionError>, Vec<u8>) {
-        let mut stream = tokio::io::join(input, Vec::new());
-        let result = tokio::runtime::Builder::new_current_thread()
-            .build()
-            .map_err(ConnectionError::Io)
-            .and_then(|runtime| runtime.block_on(serve_client(&mut stream, STATUS_RESPONSE)));
-        (result, stream.into_inner().1)
-    }
-
-    #[test]
-    fn disconnecting_is_an_error_only_in_the_middle_of_a_packet() {
-        assert!(serve(&[]).0.is_ok());
-        assert!(serve(HANDSHAKE).0.is_ok());
-        for length in 1..HANDSHAKE.len() {
-            let (result, sent) = serve(&HANDSHAKE[..length]);
-            assert!(
-                matches!(result, Err(ConnectionError::Truncated)),
-                "{length}: {result:?}"
-            );
-            assert_eq!(sent, b"");
-        }
-    }
-
-    proptest! {
-        #[test]
-        fn arbitrary_bytes_never_cause_a_panic(
-            handshake in any::<bool>(),
-            bytes in prop::collection::vec(prop_oneof![0..4_u8, any::<u8>()], 0..64),
-        ) {
-            let input = if handshake { [HANDSHAKE, &bytes].concat() } else { bytes };
-
-            let (_, sent) = serve(&input);
-
-            // At most one status response and one pong.
-            prop_assert!(sent.len() <= 1 + STATUS_RESPONSE.len() + 10);
+    /// Ends the connection after the client received everything.
+    ///
+    /// Ignores what the client still sends. Closing with unread data would
+    /// reset the connection and could discard the last sent packet.
+    pub async fn close(mut self) -> Result<(), ConnectionError> {
+        self.stream.shutdown().await?;
+        loop {
+            self.received.clear();
+            if self.stream.read_buf(&mut self.received).await? == 0 {
+                return Ok(());
+            }
         }
     }
 }

@@ -200,6 +200,41 @@ fn config_option_selects_another_file() {
 }
 
 #[test]
+fn players_are_verified_unless_offline_mode_is_enabled() {
+    // The first packet after a login request: ID 1 asks for encryption, 3
+    // announces compression.
+    for (test, setting, first_packet) in [
+        ("online_mode", "", 1),
+        ("offline_mode", "online_mode = false\n", 3),
+    ] {
+        let config = format!("[network]\naddress = \"127.0.0.1:0\"\n{setting}");
+        let dir = workdir(test, &[("server.toml", &config)]);
+        let server = RunningServer::start(&dir, &[]);
+
+        assert_eq!(
+            server.log.contains("WARN"),
+            first_packet == 3,
+            "{}",
+            server.log
+        );
+        let mut stream =
+            TcpStream::connect(&server.address).expect("the server accepts connections");
+        stream
+            .write_all(b"\x10\x00\x89\x06\x09localhost\x63\xDD\x02\x13\x00\x01a0123456789ABCDEF")
+            .expect("the server reads");
+        let mut start = [0; 5];
+        stream.read_exact(&mut start).expect("an answer");
+        // The length of an encryption request takes two bytes.
+        let id = if first_packet == 1 {
+            start[2]
+        } else {
+            start[1]
+        };
+        assert_eq!(id, first_packet, "{start:x?}");
+    }
+}
+
+#[test]
 fn occupied_port_stops_startup_with_readable_error() {
     let occupied = TcpListener::bind("127.0.0.1:0").expect("a free port");
     let address = occupied.local_addr().expect("a bound socket").to_string();

@@ -7,6 +7,10 @@
 # Host name or IP address and port of the server.
 # 0.0.0.0 means all IPv4 interfaces, localhost only this computer.
 address = "0.0.0.0:25565"
+# Whether Mojang must confirm the account of every player.
+# With false, anyone can join under any name, including an administrator's, and
+# connections are not encrypted. Never use it on a public server.
+online_mode = true
 
 [status]
 # Text shown under the server name in the client's server list.

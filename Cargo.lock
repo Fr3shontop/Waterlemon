@@ -1663,11 +1663,16 @@ dependencies = [
 name = "waterlemon-networking"
 version = "0.1.0"
 dependencies = [
+ "getrandom 0.4.4",
  "proptest",
+ "rsa",
  "serde_json",
  "thiserror",
  "tokio",
  "tracing",
+ "uuid",
+ "waterlemon-auth",
+ "waterlemon-common",
  "waterlemon-protocol",
 ]
 
@@ -1694,6 +1699,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "waterlemon-auth",
  "waterlemon-common",
  "waterlemon-config",
  "waterlemon-networking",

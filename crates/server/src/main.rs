@@ -6,13 +6,15 @@ use std::error::Error;
 use std::io;
 use std::path::Path;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use tokio::runtime::Runtime;
 use tokio::signal::ctrl_c;
-use tracing::{Level, info};
+use tracing::{Level, info, warn};
+use waterlemon_auth::{DISCOVERY_URL, KeyError, ServerKey, SessionService};
 use waterlemon_common::TARGET_VERSION;
 use waterlemon_config::{Config, ConfigError, LogLevel};
-use waterlemon_networking::{BindError, Server};
+use waterlemon_networking::{Authentication, BindError, Server};
 use waterlemon_protocol::status::{Players, ServerStatus, Version};
 
 use crate::cli::Command;
@@ -29,6 +31,8 @@ enum ServerError {
     Config(#[from] ConfigError),
     #[error("cannot start the async runtime")]
     Runtime(#[source] io::Error),
+    #[error(transparent)]
+    Key(#[from] KeyError),
     #[error(transparent)]
     Bind(#[from] BindError),
     #[error("cannot listen for Ctrl+C")]
@@ -76,6 +80,18 @@ fn run(config_path: &Path) -> Result<(), ServerError> {
         .block_on(serve(config))
 }
 
+fn authentication(online_mode: bool) -> Result<Authentication, KeyError> {
+    if online_mode {
+        Ok(Authentication::Online {
+            key: Arc::new(ServerKey::generate()?),
+            sessions: Arc::new(SessionService::new(DISCOVERY_URL)),
+        })
+    } else {
+        warn!("online_mode is off: anyone can join under any name, do not make this server public");
+        Ok(Authentication::Offline)
+    }
+}
+
 /// Serves clients until Ctrl+C.
 async fn serve(config: Config) -> Result<(), ServerError> {
     let status = ServerStatus {
@@ -83,11 +99,12 @@ async fn serve(config: Config) -> Result<(), ServerError> {
             name: TARGET_VERSION.name.into(),
             protocol: TARGET_VERSION.protocol,
         },
-        // Nobody can join before login is implemented.
+        // Players can log in, but there is no world to join yet.
         players: Players { max: 0, online: 0 },
         description: config.status.motd,
     };
-    let server = Server::bind(&config.network.address, &status).await?;
+    let authentication = authentication(config.network.online_mode)?;
+    let server = Server::bind(&config.network.address, &status, authentication).await?;
     info!("listening on {}", server.local_address());
 
     tokio::select! {
