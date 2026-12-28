@@ -1660,6 +1660,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "waterlemon-nbt"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "thiserror",
+]
+
+[[package]]
 name = "waterlemon-networking"
 version = "0.1.0"
 dependencies = [
@@ -1689,6 +1697,7 @@ dependencies = [
  "thiserror",
  "uuid",
  "waterlemon-common",
+ "waterlemon-nbt",
 ]
 
 [[package]]

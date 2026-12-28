@@ -13,6 +13,7 @@ waterlemon-auth = { path = "crates/auth" }
 waterlemon-common = { path = "crates/common" }
 waterlemon-config = { path = "crates/config" }
 waterlemon-networking = { path = "crates/networking" }
+waterlemon-nbt = { path = "crates/nbt" }
 waterlemon-protocol = { path = "crates/protocol" }
 
 aes = "0.9.4"
