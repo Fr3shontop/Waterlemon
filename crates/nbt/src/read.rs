@@ -115,7 +115,7 @@ impl<'a, 'b> Reader<'a, 'b> {
         // Grows while reading, because the count may be a lie.
         let mut elements = Vec::new();
         for _ in 0..count {
-            elements.push(unwrap(self.tag(id, depth)?));
+            elements.push(without_wrapper(self.tag(id, depth)?));
         }
         Ok(elements)
     }
@@ -193,7 +193,7 @@ fn enter(depth: usize) -> Result<usize, ReadError> {
 }
 
 /// Undoes what the writer does with lists of different types.
-fn unwrap(element: Tag) -> Tag {
+fn without_wrapper(element: Tag) -> Tag {
     match element {
         Tag::Compound(mut compound) if compound.len() == 1 => match compound.remove("") {
             Some(value) => value,
