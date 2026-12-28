@@ -1,5 +1,7 @@
 //! Reading packet fields from untrusted bytes.
 
+use uuid::Uuid;
+
 use crate::var_int;
 
 /// Why received bytes are not a valid packet.
@@ -9,7 +11,7 @@ pub enum DecodeError {
     UnexpectedEnd,
     #[error("a VarInt takes more than 5 bytes")]
     VarIntTooLong,
-    #[error("a string has a negative length")]
+    #[error("a string or array has a negative length")]
     NegativeLength,
     #[error("a string is longer than {max} characters")]
     StringTooLong { max: usize },
@@ -47,11 +49,21 @@ impl<'a> Reader<'a> {
         self.array().map(i64::from_be_bytes)
     }
 
+    pub fn uuid(&mut self) -> Result<Uuid, DecodeError> {
+        self.array().map(Uuid::from_bytes)
+    }
+
+    /// Reads a byte array preceded by its length.
+    pub fn byte_array(&mut self) -> Result<&'a [u8], DecodeError> {
+        let length = self.length()?;
+        self.bytes(length)
+    }
+
     /// Reads a string of at most `max_length` UTF-16 units, which is how
     /// vanilla counts characters.
     pub fn string(&mut self, max_length: usize) -> Result<&'a str, DecodeError> {
         let too_long = DecodeError::StringTooLong { max: max_length };
-        let length = usize::try_from(self.var_int()?).map_err(|_| DecodeError::NegativeLength)?;
+        let length = self.length()?;
         // One UTF-16 unit takes at most 3 bytes in UTF-8.
         if length > 3 * max_length {
             return Err(too_long);
@@ -69,6 +81,10 @@ impl<'a> Reader<'a> {
             0 => Ok(()),
             left => Err(DecodeError::TrailingBytes(left)),
         }
+    }
+
+    fn length(&mut self) -> Result<usize, DecodeError> {
+        usize::try_from(self.var_int()?).map_err(|_| DecodeError::NegativeLength)
     }
 
     fn bytes(&mut self, count: usize) -> Result<&'a [u8], DecodeError> {
