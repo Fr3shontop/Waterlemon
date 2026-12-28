@@ -1,6 +1,6 @@
-//! Argumenty wiersza poleceń.
+//! Command line arguments.
 //!
-//! Trzy opcje nie uzasadniają zależności od osobnej biblioteki.
+//! Three options do not justify depending on a separate library.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -30,7 +30,7 @@ pub enum UsageError {
     UnknownArgument(OsString),
 }
 
-/// Czyta argumenty bez nazwy programu.
+/// Parses the arguments, without the program name.
 pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command, UsageError> {
     let mut config = OsString::from("server.toml");
 

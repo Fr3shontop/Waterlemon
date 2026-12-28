@@ -1,4 +1,4 @@
-//! Binarka `waterlemon`: uruchamia serwer i składa jego moduły.
+//! The `waterlemon` binary: starts the server and composes its modules.
 
 mod cli;
 
@@ -14,7 +14,7 @@ use crate::cli::Command;
 
 const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Kod wyjścia przy błędnym wywołaniu, zgodny ze zwyczajem narzędzi uniksowych.
+/// Exit code for invalid usage, as is customary for Unix tools.
 const USAGE_ERROR: u8 = 2;
 
 fn main() -> ExitCode {
@@ -39,7 +39,7 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Wczytuje konfigurację, włącza logowanie i uruchamia serwer.
+/// Loads the configuration, enables logging and starts the server.
 fn run(config_path: &Path) -> Result<(), ConfigError> {
     let config = Config::load(config_path)?;
 
@@ -69,7 +69,7 @@ fn max_level(level: LogLevel) -> Level {
     }
 }
 
-/// Wypisuje błąd razem z jego przyczynami.
+/// Prints an error together with its causes.
 fn report(error: &dyn Error) {
     eprintln!("Błąd: {error}");
     let mut source = error.source();

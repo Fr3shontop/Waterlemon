@@ -1,4 +1,4 @@
-//! Wczytywanie i walidacja konfiguracji serwera.
+//! Loading and validating the server configuration.
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -7,10 +7,10 @@ use std::{fs, io};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 
-/// Konfiguracja serwera.
+/// Server configuration.
 ///
-/// Pominięte ustawienia przyjmują wartości domyślne. Nieznane są błędem, żeby
-/// literówka w nazwie nie została po cichu zignorowana.
+/// Omitted settings use their defaults. Unknown settings are errors, so a typo
+/// in a name is never silently ignored.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
@@ -18,11 +18,11 @@ pub struct Config {
     pub logging: Logging,
 }
 
-/// Sekcja `[network]`.
+/// The `[network]` section.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Network {
-    /// Adres IP i port, na którym serwer ma przyjmować połączenia.
+    /// IP address and port the server accepts connections on.
     #[serde(deserialize_with = "socket_address")]
     pub address: SocketAddr,
 }
@@ -35,15 +35,15 @@ impl Default for Network {
     }
 }
 
-/// Sekcja `[logging]`.
+/// The `[logging]` section.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Logging {
-    /// Najmniej ważne komunikaty, które mają trafić do logu.
+    /// The least important messages that still get logged.
     pub level: LogLevel,
 }
 
-/// Ważność komunikatów, od najważniejszych.
+/// Message severity, most important first.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LogLevel {
@@ -55,12 +55,12 @@ pub enum LogLevel {
     Trace,
 }
 
-/// Powód, dla którego nie udało się wczytać konfiguracji.
+/// Why the configuration could not be loaded.
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
     #[error("nie można odczytać pliku konfiguracji {}", path.display())]
     Read { path: PathBuf, source: io::Error },
-    /// Składnia TOML, nazwa albo wartość ustawienia jest niepoprawna.
+    /// The TOML syntax, a setting name or a value is invalid.
     #[error("niepoprawna konfiguracja w pliku {}", path.display())]
     Invalid {
         path: PathBuf,
@@ -69,7 +69,7 @@ pub enum ConfigError {
 }
 
 impl Config {
-    /// Wczytuje i sprawdza konfigurację z pliku TOML.
+    /// Loads and validates the configuration from a TOML file.
     pub fn load(path: &Path) -> Result<Self, ConfigError> {
         let text = fs::read_to_string(path).map_err(|source| ConfigError::Read {
             path: path.to_owned(),
@@ -82,8 +82,8 @@ impl Config {
     }
 }
 
-/// Czyta adres z podpowiedzią poprawnego zapisu, której brakuje w błędzie
-/// z biblioteki standardowej.
+/// Reads an address and, unlike the standard library error, explains the
+/// expected format.
 fn socket_address<'de, D: Deserializer<'de>>(deserializer: D) -> Result<SocketAddr, D::Error> {
     let text = String::deserialize(deserializer)?;
     text.parse().map_err(|_| {

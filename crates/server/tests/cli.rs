@@ -1,4 +1,4 @@
-//! Uruchamia gotową binarkę tak, jak robi to administrator.
+//! Runs the finished binary the way an administrator does.
 #![allow(clippy::expect_used)]
 
 use std::fs;
@@ -11,7 +11,7 @@ struct Run {
     stderr: String,
 }
 
-/// Tworzy osobny katalog roboczy testu z podanymi plikami.
+/// Creates a separate working directory with the given files for a test.
 fn workdir(test: &str, files: &[(&str, &str)]) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(test);
     fs::create_dir_all(&dir).expect("katalog testu");
@@ -21,7 +21,7 @@ fn workdir(test: &str, files: &[(&str, &str)]) -> PathBuf {
     dir
 }
 
-/// Uruchamia serwer w podanym katalogu i czeka na jego zakończenie.
+/// Runs the server in the given directory and waits for it to exit.
 fn waterlemon(dir: &Path, args: &[&str]) -> Run {
     let output = Command::new(env!("CARGO_BIN_EXE_waterlemon"))
         .args(args)
@@ -72,7 +72,7 @@ fn help_lists_every_option_and_default_config_path() {
 
 #[test]
 fn usage_errors_exit_with_code_2_and_point_to_help() {
-    // Poprawny plik w katalogu: zignorowany argument dałby kod 0.
+    // The directory has a valid file, so an ignored argument would exit with 0.
     let dir = workdir("usage", &[("server.toml", "")]);
     for args in [
         &["--port"][..],

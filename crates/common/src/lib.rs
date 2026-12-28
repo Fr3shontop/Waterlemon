@@ -1,17 +1,17 @@
-//! Typy współdzielone przez crate'y Waterlemon.
+//! Types shared by the Waterlemon crates.
 
-/// Wersja Minecraft: Java Edition.
+/// A Minecraft: Java Edition version.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GameVersion {
-    /// Nazwa wydania, np. `26.3`.
+    /// Release name, e.g. `26.3`.
     pub name: &'static str,
-    /// Numer protokołu sieciowego.
+    /// Network protocol number.
     pub protocol: i32,
 }
 
-/// Wersja gry, pod którą powstaje serwer.
+/// The game version this server targets.
 ///
-/// Wartości pochodzą z oficjalnego `server.jar`, co opisuje
+/// The values come from the official `server.jar`, see
 /// `docs/protocol/data-sources.md`.
 pub const TARGET_VERSION: GameVersion = GameVersion {
     name: "26.3",

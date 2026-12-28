@@ -1,4 +1,4 @@
-//! Sprawdza wczytywanie konfiguracji z prawdziwych plików.
+//! Loads the configuration from real files.
 #![allow(clippy::expect_used)]
 
 use std::error::Error;
@@ -7,14 +7,14 @@ use std::path::{Path, PathBuf};
 
 use waterlemon_config::{Config, LogLevel};
 
-/// Zapisuje plik konfiguracji testu i zwraca jego ścieżkę.
+/// Writes a test configuration file and returns its path.
 fn config_file(name: &str, content: &[u8]) -> PathBuf {
     let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     fs::write(&path, content).expect("zapis pliku testowego");
     path
 }
 
-/// Wczytuje błędny plik i zwraca komunikat razem z przyczynami.
+/// Loads an invalid file and returns the message with all its causes.
 fn load_error(path: &Path) -> String {
     let error = Config::load(path).expect_err("plik powinien zostać odrzucony");
     let mut message = error.to_string();
@@ -60,7 +60,7 @@ fn sample_config_shows_default_values() {
 
 #[test]
 fn invalid_settings_are_rejected_with_location_and_reason() {
-    // Ostatnia kolumna: numer linii i fragment wyjaśniający problem.
+    // Last column: the line number and a fragment that explains the problem.
     let cases = [
         (
             "logging_key",
@@ -124,7 +124,7 @@ fn missing_file_error_names_the_path() {
 
 #[test]
 fn file_that_is_not_utf8_is_rejected() {
-    // UTF-16, czyli tak, jak zapisuje pliki `>` w PowerShell 5.1.
+    // UTF-16, which is what `>` writes in PowerShell 5.1.
     let path = config_file("utf16.toml", b"\xff\xfe[\0l\0o\0g\0g\0i\0n\0g\0]\0");
 
     assert!(load_error(&path).contains(&path.display().to_string()));
