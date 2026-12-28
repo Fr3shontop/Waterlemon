@@ -7,3 +7,6 @@
 *.nbt binary
 *.png binary
 *.wasm binary
+
+# Tables written by waterlemon-data-generator.
+crates/data/src/generated/** linguist-generated

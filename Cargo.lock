@@ -1660,6 +1660,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "waterlemon-data"
+version = "0.1.0"
+
+[[package]]
+name = "waterlemon-data-generator"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha1",
+]
+
+[[package]]
 name = "waterlemon-nbt"
 version = "0.1.0"
 dependencies = [
