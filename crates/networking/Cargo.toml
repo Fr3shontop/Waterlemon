@@ -1,0 +1,21 @@
+[package]
+name = "waterlemon-networking"
+description = "Accepting clients and exchanging packets with them over TCP"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "net", "rt", "sync", "time"] }
+tracing.workspace = true
+waterlemon-protocol.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["macros", "test-util"] }
+
+[lints]
+workspace = true
