@@ -1,3 +1,5 @@
+<img src="docs/images/logo.png" alt="Waterlemon logo: a square watermelon with a face" width="200">
+
 # Waterlemon
 
 Waterlemon is an independent server engine for Minecraft: Java Edition 26.3, written from scratch in Rust. The goal is to reproduce vanilla mechanics faithfully and to offer its own plugin API, with plugins running in a WebAssembly sandbox.
