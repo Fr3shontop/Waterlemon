@@ -1,0 +1,28 @@
+# Artefakty builda
+/target/
+**/*.rs.bk
+
+# Sekrety i konfiguracja lokalna
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# Dane uruchomionego serwera
+/run/
+*.log
+
+# Pliki Mojang pobierane i generowane lokalnie.
+# EULA zabrania ich rozpowszechniania: docs/protocol/data-sources.md
+/mojang-data/
+*.jar
+
+# Edytory, systemy i narzędzia
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+.claude/settings.local.json
+.superpowers/
+graphify-out/
