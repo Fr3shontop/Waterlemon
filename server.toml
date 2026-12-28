@@ -1,0 +1,13 @@
+# Przykładowa konfiguracja serwera Waterlemon.
+#
+# Plik pokazuje wartości domyślne, więc każde ustawienie można pominąć.
+# Nieznana nazwa ustawienia jest błędem i zatrzymuje uruchamianie.
+
+[network]
+# Adres IP i port serwera. 0.0.0.0 oznacza wszystkie interfejsy IPv4.
+# Na razie adres jest tylko sprawdzany: nasłuchiwanie powstanie w Etapie 2.
+address = "0.0.0.0:25565"
+
+[logging]
+# Najmniej ważne komunikaty w logu: error, warn, info, debug albo trace.
+level = "info"

@@ -1,0 +1,15 @@
+[package]
+name = "waterlemon-config"
+description = "Wczytywanie i walidacja konfiguracji serwera Waterlemon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true
