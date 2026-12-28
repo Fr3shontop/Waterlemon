@@ -30,12 +30,13 @@ fn load_error(path: &Path) -> String {
 fn reads_every_setting_from_file() {
     let path = config_file(
         "every_setting.toml",
-        b"[network]\naddress = \"127.0.0.1:25570\"\n\n[logging]\nlevel = \"debug\"\n",
+        b"[network]\naddress = \"127.0.0.1:25570\"\n\n[status]\nmotd = \"A test\"\n\n[logging]\nlevel = \"debug\"\n",
     );
 
     let config = Config::load(&path).expect("valid file");
 
     assert_eq!(config.network.address.to_string(), "127.0.0.1:25570");
+    assert_eq!(config.status.motd, "A test");
     assert_eq!(config.logging.level, LogLevel::Debug);
 }
 
@@ -46,7 +47,20 @@ fn omitted_settings_use_defaults() {
     let config = Config::load(&path).expect("an empty file is valid");
 
     assert_eq!(config.network.address.to_string(), "0.0.0.0:25565");
+    assert_eq!(config.status.motd, "A Waterlemon server");
     assert_eq!(config.logging.level, LogLevel::Info);
+}
+
+#[test]
+fn address_can_be_a_host_name_or_an_ip() {
+    for address in ["localhost:25565", "mc.example.com:25565", "[::]:25565"] {
+        let content = format!("[network]\naddress = \"{address}\"\n");
+        let path = config_file("address.toml", content.as_bytes());
+
+        let config = Config::load(&path).expect("valid file");
+
+        assert_eq!(config.network.address.to_string(), address);
+    }
 }
 
 #[test]
@@ -61,38 +75,49 @@ fn sample_config_shows_default_values() {
 #[test]
 fn invalid_settings_are_rejected_with_location_and_reason() {
     // Last column: the line number and a fragment that explains the problem.
+    let address = |text: &str| format!("[network]\naddress = {text}\n");
     let cases = [
+        ("syntax", address(""), ["line 2", "address ="]),
+        ("section", "[netwrok]\n".into(), ["line 1", "netwrok"]),
         (
-            "logging_key",
-            "[logging]\nlvl = \"info\"\n",
-            ["line 2", "lvl"],
-        ),
-        ("syntax", "[network]\naddress = \n", ["line 2", "address ="]),
-        ("section", "[netwrok]\n", ["line 1", "netwrok"]),
-        (
-            "key",
-            "[network]\nadres = \"[::]:1\"\n",
+            "network_key",
+            "[network]\nadres = \"[::]:1\"\n".into(),
             ["line 2", "adres"],
         ),
-        ("type", "[network]\naddress = 25565\n", ["line 2", "string"]),
         (
-            "host",
-            "[network]\naddress = \"localhost:1\"\n",
-            ["line 2", "0.0.0.0:25565"],
+            "status_key",
+            "[status]\nmodt = \"\"\n".into(),
+            ["line 2", "modt"],
         ),
+        (
+            "logging_key",
+            "[logging]\nlvl = \"info\"\n".into(),
+            ["line 2", "lvl"],
+        ),
+        ("type", address("25565"), ["line 2", "string"]),
         (
             "no_port",
-            "[network]\naddress = \"127.0.0.1\"\n",
+            address("\"localhost\""),
             ["line 2", "0.0.0.0:25565"],
         ),
         (
-            "port",
-            "[network]\naddress = \"[::]:65536\"\n",
+            "no_host",
+            address("\":25565\""),
+            ["line 2", "0.0.0.0:25565"],
+        ),
+        (
+            "bad_port",
+            address("\"localhost:65536\""),
+            ["line 2", "0.0.0.0:25565"],
+        ),
+        (
+            "ipv6_without_brackets",
+            address("\"::1:25565\""),
             ["line 2", "0.0.0.0:25565"],
         ),
         (
             "level",
-            "[logging]\nlevel = \"verbose\"\n",
+            "[logging]\nlevel = \"verbose\"\n".into(),
             ["line 2", "trace"],
         ),
     ];

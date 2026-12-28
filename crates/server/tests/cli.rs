@@ -2,8 +2,11 @@
 #![allow(clippy::expect_used)]
 
 use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, ChildStdout, Command, Stdio};
+use std::time::Duration;
 
 struct Run {
     code: Option<i32>,
@@ -21,17 +24,77 @@ fn workdir(test: &str, files: &[(&str, &str)]) -> PathBuf {
     dir
 }
 
+fn command(dir: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_waterlemon"));
+    command.args(args).current_dir(dir);
+    command
+}
+
 /// Runs the server in the given directory and waits for it to exit.
 fn waterlemon(dir: &Path, args: &[&str]) -> Run {
-    let output = Command::new(env!("CARGO_BIN_EXE_waterlemon"))
-        .args(args)
-        .current_dir(dir)
-        .output()
-        .expect("run the binary");
+    let output = command(dir, args).output().expect("run the binary");
     Run {
         code: output.status.code(),
         stdout: String::from_utf8(output.stdout).expect("stdout is UTF-8"),
         stderr: String::from_utf8(output.stderr).expect("stderr is UTF-8"),
+    }
+}
+
+/// A server that runs until the end of the test.
+struct RunningServer {
+    process: Child,
+    stdout: BufReader<ChildStdout>,
+    /// Everything logged until the server started listening.
+    log: String,
+    address: String,
+}
+
+impl RunningServer {
+    fn start(dir: &Path, args: &[&str]) -> Self {
+        let mut process = command(dir, args)
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("run the binary");
+        let stdout = BufReader::new(process.stdout.take().expect("a piped stdout"));
+        let mut server = Self {
+            process,
+            stdout,
+            log: String::new(),
+            address: String::new(),
+        };
+        while server.address.is_empty() {
+            let start = server.log.len();
+            let read = server.stdout.read_line(&mut server.log);
+            assert_ne!(read.expect("UTF-8"), 0, "it stopped:\n{}", server.log);
+            if let Some((_, address)) = server.log[start..].split_once("listening on ") {
+                server.address = address.trim_end().to_owned();
+            }
+        }
+        server
+    }
+
+    /// Asks for the status like the client's server list, then pings.
+    fn status(&self) -> String {
+        let mut stream = TcpStream::connect(&self.address).expect("the server accepts connections");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("a socket option");
+        stream
+            .write_all(b"\x10\x00\x89\x06\x09localhost\x63\xDD\x01\x01\x00\x09\x01\0\0\0\0\0\0\0\0")
+            .expect("the server reads");
+        let mut received = Vec::new();
+        stream
+            .read_to_end(&mut received)
+            .expect("the server answers and disconnects");
+        String::from_utf8_lossy(&received).into_owned()
+    }
+}
+
+impl Drop for RunningServer {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+        let _ = self.stdout.read_to_string(&mut self.log);
     }
 }
 
@@ -72,8 +135,8 @@ fn help_lists_every_option_and_default_config_path() {
 
 #[test]
 fn usage_errors_exit_with_code_2_and_point_to_help() {
-    // The directory has a valid file, so an ignored argument would exit with 0.
-    let dir = workdir("usage", &[("server.toml", "")]);
+    // If an argument was ignored, this file would cause exit code 1.
+    let dir = workdir("usage", &[("server.toml", "[invalid]")]);
     for args in [
         &["--port"][..],
         &["server.toml"],
@@ -90,18 +153,25 @@ fn usage_errors_exit_with_code_2_and_point_to_help() {
 }
 
 #[test]
-fn starts_with_server_toml_from_current_directory() {
+fn server_list_shows_the_configured_server() {
     let dir = workdir(
         "default_config",
-        &[("server.toml", "[network]\naddress = \"127.0.0.1:25571\"\n")],
+        &[(
+            "server.toml",
+            "[network]\naddress = \"localhost:0\"\n\n[status]\nmotd = \"From server.toml\"\n",
+        )],
     );
 
-    let run = waterlemon(&dir, &[]);
+    let server = RunningServer::start(&dir, &[]);
 
-    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert_contains(&server.log, &["26.3", "777", "server.toml", "127.0.0.1:"]);
     assert_contains(
-        &run.stdout,
-        &["26.3", "777", "server.toml", "127.0.0.1:25571"],
+        &server.status(),
+        &[
+            r#""version":{"name":"26.3","protocol":777}"#,
+            r#""players":{"max":0,"online":0}"#,
+            r#""description":"From server.toml""#,
+        ],
     );
 }
 
@@ -110,8 +180,11 @@ fn config_option_selects_another_file() {
     let dir = workdir(
         "config_option",
         &[
-            ("server.toml", "[network]\naddress = \"127.0.0.1:25571\"\n"),
-            ("other.toml", "[network]\naddress = \"127.0.0.1:25572\"\n"),
+            ("server.toml", "[invalid]"),
+            (
+                "other.toml",
+                "[network]\naddress = \"127.0.0.1:0\"\n\n[status]\nmotd = \"From other.toml\"\n",
+            ),
         ],
     );
     for args in [
@@ -119,31 +192,38 @@ fn config_option_selects_another_file() {
         &["-c", "other.toml"],
         &["--config=other.toml"],
     ] {
-        let run = waterlemon(&dir, args);
+        let server = RunningServer::start(&dir, args);
 
-        assert_eq!(run.code, Some(0), "{args:?}: {}", run.stderr);
-        assert_contains(&run.stdout, &["other.toml", "127.0.0.1:25572"]);
+        assert_contains(&server.log, &["other.toml"]);
+        assert_contains(&server.status(), &["From other.toml"]);
     }
 }
 
 #[test]
-fn log_level_hides_less_important_messages() {
+fn occupied_port_stops_startup_with_readable_error() {
+    let occupied = TcpListener::bind("127.0.0.1:0").expect("a free port");
+    let address = occupied.local_addr().expect("a bound socket").to_string();
+    let config = |level: &str| {
+        format!("[network]\naddress = \"{address}\"\n\n[logging]\nlevel = \"{level}\"\n")
+    };
     let dir = workdir(
-        "log_level",
+        "occupied_port",
         &[
-            ("info.toml", "[logging]\nlevel = \"info\"\n"),
-            ("warn.toml", "[logging]\nlevel = \"warn\"\n"),
-            ("error.toml", "[logging]\nlevel = \"error\"\n"),
+            ("info.toml", &config("info")),
+            ("error.toml", &config("error")),
         ],
     );
 
-    let info = waterlemon(&dir, &["--config", "info.toml"]).stdout;
-    let warn = waterlemon(&dir, &["--config", "warn.toml"]).stdout;
-    let error = waterlemon(&dir, &["--config", "error.toml"]).stdout;
+    let info = waterlemon(&dir, &["--config", "info.toml"]);
+    let error = waterlemon(&dir, &["--config", "error.toml"]);
 
-    assert_contains(&info, &["INFO", "WARN"]);
-    assert!(warn.contains("WARN") && !warn.contains("INFO"), "{warn}");
-    assert_eq!(error, "");
+    for run in [&info, &error] {
+        assert_eq!(run.code, Some(1), "{}", run.stdout);
+        assert_contains(&run.stderr, &["Error: ", &address, "Caused by: "]);
+    }
+    // Both runs log the same messages, but only one of them shows INFO.
+    assert_contains(&info.stdout, &["INFO"]);
+    assert_eq!(error.stdout, "");
 }
 
 #[test]

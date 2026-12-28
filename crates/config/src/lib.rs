@@ -15,6 +15,7 @@ use serde::{Deserialize, Deserializer};
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub network: Network,
+    pub status: Status,
     pub logging: Logging,
 }
 
@@ -22,15 +23,31 @@ pub struct Config {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Network {
-    /// IP address and port the server accepts connections on.
-    #[serde(deserialize_with = "socket_address")]
-    pub address: SocketAddr,
+    /// Host name or IP address and port the server accepts connections on.
+    #[serde(deserialize_with = "address")]
+    pub address: String,
 }
 
 impl Default for Network {
     fn default() -> Self {
         Self {
-            address: SocketAddr::from(([0, 0, 0, 0], 25565)),
+            address: "0.0.0.0:25565".into(),
+        }
+    }
+}
+
+/// The `[status]` section: what the client's server list shows.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Status {
+    /// Text under the server name.
+    pub motd: String,
+}
+
+impl Default for Status {
+    fn default() -> Self {
+        Self {
+            motd: "A Waterlemon server".into(),
         }
     }
 }
@@ -82,13 +99,18 @@ impl Config {
     }
 }
 
-/// Reads an address and, unlike the standard library error, explains the
-/// expected format.
-fn socket_address<'de, D: Deserializer<'de>>(deserializer: D) -> Result<SocketAddr, D::Error> {
+/// Reads an address and explains the expected format if it is invalid.
+///
+/// Whether a host name exists is only known when the server resolves it.
+fn address<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
     let text = String::deserialize(deserializer)?;
-    text.parse().map_err(|_| {
-        D::Error::custom(format!(
-            "invalid address `{text}`: expected an IP address and port, e.g. `0.0.0.0:25565`"
-        ))
-    })
+    let is_name_and_port =
+        |(name, port): (&str, &str)| !name.is_empty() && port.parse::<u16>().is_ok();
+    if text.parse::<SocketAddr>().is_ok() || text.split_once(':').is_some_and(is_name_and_port) {
+        Ok(text)
+    } else {
+        Err(D::Error::custom(format!(
+            "invalid address `{text}`: expected a host name or IP address and a port, e.g. `0.0.0.0:25565`"
+        )))
+    }
 }

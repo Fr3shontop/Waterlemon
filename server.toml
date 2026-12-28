@@ -4,9 +4,13 @@
 # An unknown setting name is an error and stops the startup.
 
 [network]
-# IP address and port of the server. 0.0.0.0 means all IPv4 interfaces.
-# For now the address is only validated: listening arrives in Stage 2.
+# Host name or IP address and port of the server.
+# 0.0.0.0 means all IPv4 interfaces, localhost only this computer.
 address = "0.0.0.0:25565"
+
+[status]
+# Text shown under the server name in the client's server list.
+motd = "A Waterlemon server"
 
 [logging]
 # The least important messages in the log: error, warn, info, debug or trace.

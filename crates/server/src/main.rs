@@ -3,12 +3,17 @@
 mod cli;
 
 use std::error::Error;
+use std::io;
 use std::path::Path;
 use std::process::ExitCode;
 
-use tracing::{Level, info, warn};
+use tokio::runtime::Runtime;
+use tokio::signal::ctrl_c;
+use tracing::{Level, info};
 use waterlemon_common::TARGET_VERSION;
 use waterlemon_config::{Config, ConfigError, LogLevel};
+use waterlemon_networking::{BindError, Server};
+use waterlemon_protocol::status::{Players, ServerStatus, Version};
 
 use crate::cli::Command;
 
@@ -16,6 +21,19 @@ const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Exit code for invalid usage, as is customary for Unix tools.
 const USAGE_ERROR: u8 = 2;
+
+/// Why the server cannot start or keep running.
+#[derive(Debug, thiserror::Error)]
+enum ServerError {
+    #[error(transparent)]
+    Config(#[from] ConfigError),
+    #[error("cannot start the async runtime")]
+    Runtime(#[source] io::Error),
+    #[error(transparent)]
+    Bind(#[from] BindError),
+    #[error("cannot listen for Ctrl+C")]
+    Signal(#[source] io::Error),
+}
 
 fn main() -> ExitCode {
     match cli::parse(std::env::args_os().skip(1)) {
@@ -39,8 +57,8 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Loads the configuration, enables logging and starts the server.
-fn run(config_path: &Path) -> Result<(), ConfigError> {
+/// Loads the configuration, enables logging and runs the server.
+fn run(config_path: &Path) -> Result<(), ServerError> {
     let config = Config::load(config_path)?;
 
     tracing_subscriber::fmt()
@@ -52,10 +70,31 @@ fn run(config_path: &Path) -> Result<(), ConfigError> {
         TARGET_VERSION.name, TARGET_VERSION.protocol
     );
     info!(path = %config_path.display(), "configuration loaded");
-    warn!(
-        address = %config.network.address,
-        "connections are not accepted yet, exiting: networking arrives in Stage 2"
-    );
+
+    Runtime::new()
+        .map_err(ServerError::Runtime)?
+        .block_on(serve(config))
+}
+
+/// Serves clients until Ctrl+C.
+async fn serve(config: Config) -> Result<(), ServerError> {
+    let status = ServerStatus {
+        version: Version {
+            name: TARGET_VERSION.name.into(),
+            protocol: TARGET_VERSION.protocol,
+        },
+        // Nobody can join before login is implemented.
+        players: Players { max: 0, online: 0 },
+        description: config.status.motd,
+    };
+    let server = Server::bind(&config.network.address, &status).await?;
+    info!("listening on {}", server.local_address());
+
+    tokio::select! {
+        () = server.run() => {}
+        stop = ctrl_c() => stop.map_err(ServerError::Signal)?,
+    }
+    info!("stopping");
     Ok(())
 }
 
