@@ -27,6 +27,7 @@ The finished server should:
 9. Do not leave stubs, `todo!()`, `unimplemented!()` or seemingly working implementations in paths marked as complete. Unfinished features must be clearly marked and must not lead to false claims of compatibility.
 10. After every larger change, summarize what changed, which tests were run, the result and the known limitations.
 11. Write everything in the repository in English: code, comments, messages, documentation and commits.
+12. Do not rely on memory for Rust, crates, tools and CI actions. Before using them, read the official documentation of the version in use (doc.rust-lang.org, docs.rs, the changelog) and check that it is the latest stable one, e.g. with `cargo info`. Do not use deprecated APIs or outdated patterns.
 
 ## 3. Technical rules
 
