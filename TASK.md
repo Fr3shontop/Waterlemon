@@ -62,15 +62,15 @@
 
 ## Stage 3 — Login and player sessions
 
-- [ ] Complete the protocol state machine according to 26.3.
-- [ ] Implement the required Login packets.
-- [ ] Implement encryption and compression, if the 26.3 login path requires them.
-- [ ] Implement online session verification according to the official flow.
-- [ ] Define the `PlayerSession` type.
-- [ ] Add a connection limit per client address and login timeouts. A limit of 256 connections in total exists since Stage 2.
-- [ ] Handle both clean and faulty disconnects.
-- [ ] Do not log tokens, the shared secret or credentials.
-- [ ] Add tests for states and invalid packet sequences.
+- [x] Complete the protocol state machine according to 26.3.
+- [x] Implement the required Login packets.
+- [x] Implement encryption and compression, if the 26.3 login path requires them.
+- [x] Implement online session verification according to the official flow.
+- [x] Define the `PlayerSession` type.
+- [x] Add a connection limit per client address and login timeouts. A limit of 256 connections in total exists since Stage 2.
+- [x] Handle both clean and faulty disconnects.
+- [x] Do not log tokens, the shared secret or credentials.
+- [x] Add tests for states and invalid packet sequences.
 
 **Acceptance:** a vanilla client completes the full handshake and login up to the 26.3 entry point of Play/Configuration. No claim of full gameplay while it does not exist yet.
 

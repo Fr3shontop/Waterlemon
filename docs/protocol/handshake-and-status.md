@@ -1,6 +1,6 @@
 # Handshake and Status
 
-How a client asks a server for its entry in the server list. This is the only part of the protocol that Waterlemon supports so far.
+How a client asks a server for its entry in the server list.
 
 Packet IDs come from `packets.json`. Field layouts, limits and behavior were read from the official 26.3 classes. [Data sources](data-sources.md) describes how to obtain both.
 
@@ -33,7 +33,7 @@ The class `ServerStatus` defines these fields:
 | Field | Meaning | Waterlemon |
 | --- | --- | --- |
 | `version.name`, `version.protocol` | version of the server; the client compares the protocol number with its own | 26.3 and 777 |
-| `players.max`, `players.online` | player counts | 0 and 0, because nobody can join yet |
+| `players.max`, `players.online` | player counts | 0 and 0, because there is no world to join yet |
 | `players.sample` | optional list of players | not sent |
 | `description` | a text component; a plain string is enough | `status.motd` from the configuration |
 | `favicon` | optional icon | not sent |
@@ -57,11 +57,11 @@ Waterlemon is stricter than vanilla where a real client cannot notice it.
 | Time | 30 seconds without receiving data | 30 seconds for the whole connection |
 | Invalid UTF-8 | replaced with U+FFFD | the connection ends |
 
-At most 256 clients are served at the same time. Further ones wait in the queue of the operating system. There is no limit per address yet, so a single computer can occupy all slots.
+At most 256 clients are served at the same time. Further ones wait in the queue of the operating system. One address can use at most 16 of these places.
 
 ## Not supported yet
 
-- Login and Transfer: the server closes the connection without a message. This is planned for Stage 3.
+- Login and Transfer are described in [Login](login.md).
 - The older query format handled in vanilla by `LegacyQueryHandler`.
 
 ## Verification

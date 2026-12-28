@@ -6,14 +6,14 @@ Waterlemon is an independent server engine for Minecraft: Java Edition 26.3, wri
 
 ## Status
 
-The project is at an early stage. The server appears in the client's server list with its description and ping. **Joining it is not possible yet.** [TASK.md](TASK.md) tracks the progress.
+The project is at an early stage. The server appears in the client's server list with its description and ping. Players can log in with a verified account, but **there is no world yet**, so they are disconnected with a message right after the login. [TASK.md](TASK.md) tracks the progress.
 
 | Item | Value |
 | --- | --- |
 | Target version | Minecraft: Java Edition 26.3 |
 | Protocol number | 777 |
 | World data version (DataVersion) | 5023 |
-| Supported client versions | 26.3, server list only |
+| Supported client versions | 26.3, server list and login only |
 
 [Data sources](docs/protocol/data-sources.md) explains where these numbers come from. [Handshake and Status](docs/protocol/handshake-and-status.md) describes what works and how it was verified.
 
@@ -21,7 +21,7 @@ Bedrock Edition and compatibility with Bukkit, Spigot, Paper, Fabric and Forge a
 
 ## Running
 
-You need a current stable [Rust](https://rustup.rs/). In the repository directory, run:
+You need a current stable [Rust](https://rustup.rs/) and a C compiler, e.g. `build-essential` on Debian. In the repository directory, run:
 
 ```text
 cargo run
@@ -43,6 +43,7 @@ The example [server.toml](server.toml) describes the settings and their defaults
 - [Architecture](docs/architecture/overview.md)
 - [Data sources for 26.3](docs/protocol/data-sources.md)
 - [Handshake and Status](docs/protocol/handshake-and-status.md)
+- [Login](docs/protocol/login.md)
 - [Architecture decisions](docs/decisions/README.md)
 - [Roadmap](TASK.md)
 - [Working rules for this repository](CLAUDE.md)
