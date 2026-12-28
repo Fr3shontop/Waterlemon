@@ -62,6 +62,11 @@ fn sample_config_shows_default_values() {
 fn invalid_settings_are_rejected_with_location_and_reason() {
     // Ostatnia kolumna: numer linii i fragment wyjaśniający problem.
     let cases = [
+        (
+            "logging_key",
+            "[logging]\nlvl = \"info\"\n",
+            ["line 2", "lvl"],
+        ),
         ("syntax", "[network]\naddress = \n", ["line 2", "address ="]),
         ("section", "[netwrok]\n", ["line 1", "netwrok"]),
         (
