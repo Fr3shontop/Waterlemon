@@ -44,6 +44,7 @@ The example [server.toml](server.toml) describes the settings and their defaults
 - [Data sources for 26.3](docs/protocol/data-sources.md)
 - [Handshake and Status](docs/protocol/handshake-and-status.md)
 - [Login](docs/protocol/login.md)
+- [NBT](docs/protocol/nbt.md)
 - [Architecture decisions](docs/decisions/README.md)
 - [Roadmap](TASK.md)
 - [Working rules for this repository](CLAUDE.md)
@@ -52,4 +53,4 @@ The example [server.toml](server.toml) describes the settings and their defaults
 
 The code is available under the [GNU GPL version 3](LICENSE) (`GPL-3.0-only`). [ADR 0003](docs/decisions/0003-license.md) gives the reasons and the consequences for plugins.
 
-The license does not cover Mojang files. The repository contains none of them.
+The license does not cover Mojang files. The repository contains none of them. The tables in `crates/data` hold only names and numbers generated from the official server, see [ADR 0004](docs/decisions/0004-registry-data.md).

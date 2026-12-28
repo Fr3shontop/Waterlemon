@@ -76,21 +76,22 @@
 
 ## Stage 4 — Version data and NBT
 
-- [ ] Decide in an ADR how registry data reaches the code without committing Mojang files (ADR 0002).
-- [ ] Create the `data` crate.
-- [ ] Create the `nbt` crate.
-- [ ] Implement a parser and serializer for NBT types.
-- [ ] Add limits for the depth, string length, lists and size of NBT data.
-- [ ] Add round-trip tests for NBT.
-- [ ] Prepare a registry generation pipeline for 26.3.
-- [ ] Separate generated data from handwritten code.
-- [ ] Document the origin and version of the data.
-- [ ] Validate the uniqueness and consistency of the registries.
+- [x] Decide in an ADR how registry data reaches the code without committing Mojang files (ADR 0002).
+- [x] Create the `data` crate.
+- [x] Create the `nbt` crate.
+- [x] Implement a parser and serializer for NBT types.
+- [x] Add limits for the depth, string length, lists and size of NBT data.
+- [x] Add round-trip tests for NBT.
+- [x] Prepare a registry generation pipeline for 26.3.
+- [x] Separate generated data from handwritten code.
+- [x] Document the origin and version of the data.
+- [x] Validate the uniqueness and consistency of the registries.
 
 **Acceptance:** NBT passes tests with valid and invalid data; the registries match the confirmed version 26.3.
 
 ## Stage 5 — Minimal world and player join
 
+- [ ] Complete the Configuration state: known packs, registries and tags.
 - [ ] Create the `world` crate.
 - [ ] Design the `BlockPos`, `ChunkPos`, `Chunk`, `BlockState` and `Dimension` types.
 - [ ] Implement a minimal test world.
@@ -99,6 +100,7 @@
 - [ ] Implement position synchronization and basic movement.
 - [ ] Implement basic world time handling.
 - [ ] Add safe player disconnection.
+- [ ] Disconnect the older session when the same player logs in again.
 - [ ] Verify joining with a vanilla client.
 
 **Acceptance:** a player can join the server and see a minimal world without protocol errors. Do not claim terrain generation if the world is only a test world.

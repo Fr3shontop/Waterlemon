@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes the target architecture. **So far only `server`, `config`, `common`, `protocol`, `auth` and `networking` exist.** Every further crate is created in the stage that needs it, as planned in [TASK.md](../../TASK.md).
+This document describes the target architecture. **So far only `server`, `config`, `common`, `protocol`, `auth`, `networking`, `nbt`, `data` and `data-generator` exist.** Every further crate is created in the stage that needs it, as planned in [TASK.md](../../TASK.md).
 
 ## Crates
 
@@ -15,6 +15,7 @@ The `config` crate lives in `crates/config` and its package is called `waterlemo
 | `networking` | connections, sessions, packet routing |
 | `auth` | login and session verification |
 | `data` | registries and data of a specific Minecraft version |
+| `data-generator` | development tool that writes the tables in `data` |
 | `nbt` | NBT parser and serializer |
 | `world` | chunks, regions, world generation and storage |
 | `gameplay` | players, entities, tick, mechanics |
@@ -35,12 +36,12 @@ The `config` crate lives in `crates/config` and its package is called `waterlemo
 ## The path of a packet
 
 ```text
-TCP → framing → decryption and decompression → codec → session → bounded channel → world tick
+TCP → decryption → framing → decompression → codec → session → bounded channel → world tick
 ```
 
 Every arrow is a boundary where data can be rejected. An error ends the connection of that client, not the server process. Responses travel the same path in reverse.
 
-The exact order of encryption, compression and framing must be confirmed in the sources before it is implemented. The diagram shows the split of responsibilities, not the byte format.
+Encryption and compression start during the [login](../protocol/login.md).
 
 ### Protocol states
 
@@ -65,4 +66,4 @@ Modules communicate through bounded channels. Every channel must define what hap
 
 ## Version data
 
-`common` holds the name and protocol number of the target version, because many crates need them. Registries and other data specific to 26.3 go to `data`, separate from logic. [Data sources](../protocol/data-sources.md) describes how to obtain them.
+`common` holds the name and protocol number of the target version, because many crates need them. Registries and blocks are in `data`. Its tables are generated from the official server and separate from handwritten code, see [ADR 0004](../decisions/0004-registry-data.md) and [Data sources](../protocol/data-sources.md).

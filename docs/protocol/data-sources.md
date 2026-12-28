@@ -32,33 +32,27 @@ The metadata address comes from the [version manifest](https://piston-meta.mojan
 | --- | --- |
 | Packet IDs | `reports/packets.json` |
 | Registries and their IDs | `reports/registries.json` |
+| Registries that a server sends to clients | the list `RegistryDataLoader.SYNCHRONIZED_REGISTRIES` in `server-26.3.jar`; the entries are the files in `data/minecraft/<registry>`, sorted by name |
 | Blocks and block states | `reports/blocks.json` |
 | List of data component types | `reports/registries.json`, registry `minecraft:data_component_type` |
 | Default item components | `reports/minecraft/components/item/` |
 | Biome parameters | `reports/biome_parameters/` |
 | Commands | `reports/commands.json` |
 | Packet field layouts and codec types | `net.minecraft.network` classes in `server-26.3.jar` |
-| World formats and NBT | game classes in `server-26.3.jar`, explanations on the wiki |
+| NBT | `net.minecraft.nbt` classes in `server-26.3.jar`, described in [NBT](nbt.md) |
+| World formats | game classes in `server-26.3.jar`, explanations on the wiki |
 
 The reports **do not contain** packet field layouts. `server-26.3.jar` is inside `server.jar` and its classes are not obfuscated, so field names and types can be read with `javap` from a JDK. We use them only to establish facts: field order, types and limits. We do not copy code.
 
-### Reproducing the reports
+### Regenerating the registry data
 
-Java 25 must be in `PATH`. Run these PowerShell commands in the repository root; Git ignores the `mojang-data/` directory.
+[ADR 0004](../decisions/0004-registry-data.md) explains why `crates/data/src/generated` is committed. Regenerate it only after a change of the generator or of the target version:
 
-```powershell
-$dir = New-Item -ItemType Directory -Force mojang-data/26.3
-$jar = Join-Path $dir server.jar
-$ProgressPreference = 'SilentlyContinue'
-Invoke-WebRequest -UseBasicParsing -OutFile $jar 'https://piston-data.mojang.com/v1/objects/33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c/server.jar'
-if ((Get-FileHash $jar -Algorithm SHA1).Hash -ne '33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c') { throw 'Wrong SHA-1 checksum of server.jar' }
-Push-Location $dir
-java '-DbundlerMainClass=net.minecraft.data.Main' -jar server.jar --reports --output generated
-Pop-Location
-Get-FileHash (Join-Path $dir 'generated/reports/*.json') -Algorithm SHA256 | Format-Table -Wrap Hash, Path
-```
+1. Install Java 25. `java -version` must show it.
+2. Download `server.jar` from the table above to `mojang-data/26.3/`. Git ignores this directory.
+3. Run `cargo run -p waterlemon-data-generator -- mojang-data/26.3/server.jar`. It takes about half a minute.
 
-Two independent runs produced identical files. Expected checksums:
+The command verifies the checksum, runs the official data generator next to the JAR and writes the tables. The reports stay in `mojang-data/26.3/generated/reports`. Every run produces the same files:
 
 | Report | Size (B) | SHA-256 |
 | --- | ---: | --- |
@@ -106,6 +100,14 @@ The links point to specific revisions, because the wiki changes with new game ve
 The packet order on the wiki (revision 3944637) was compared with `packets.json`: **260 of 260** IDs match, in all states and directions.
 
 The packet page explicitly covers 26.3. The other pages were not compared with the game classes, and some were edited after the release of 26.4, so they may describe a newer version. Before implementing any format, check it in the 26.3 classes.
+
+### Check of the generated tables
+
+A separate program compared `crates/data` with the official data, entry by entry:
+
+- All 7053 entries of the 95 built-in registries have the IDs from `registries.json`.
+- All 35,723 block states have the IDs, properties and defaults from `blocks.json`.
+- The 432 entries of the 32 synchronized registries have the same order as in the data that the official `RegistrySynchronization` class prepares for clients.
 
 ## Legal rules
 

@@ -7,6 +7,7 @@ This directory records decisions that are hard to reverse or whose reason is not
 | [0001](0001-project-name.md) | The project and the binary are called Waterlemon | accepted |
 | [0002](0002-target-version-and-data-sources.md) | The target is 26.3 and the official `server.jar` is the source of truth | accepted |
 | [0003](0003-license.md) | The server code is licensed under GPL-3.0-only | accepted |
+| [0004](0004-registry-data.md) | Registry data is committed as generated Rust code | accepted |
 
 ## Adding a decision
 
