@@ -18,10 +18,12 @@ pub enum EncodeError {
     Json(#[from] serde_json::Error),
 }
 
-/// Appends fields to a packet that starts with its ID.
+/// Appends fields to a packet, or with `default` to a part of one.
+#[derive(Default)]
 pub struct Writer(Vec<u8>);
 
 impl Writer {
+    /// Starts a packet with its ID.
     pub fn new(packet_id: i32) -> Self {
         let mut bytes = Vec::new();
         var_int::encode(packet_id, &mut bytes);
@@ -30,6 +32,46 @@ impl Writer {
 
     pub fn var_int(&mut self, value: i32) {
         var_int::encode(value, &mut self.0);
+    }
+
+    pub fn var_long(&mut self, value: i64) {
+        let mut rest = value.cast_unsigned();
+        while rest > 0x7F {
+            self.0.push(rest.to_le_bytes()[0] | 0x80);
+            rest >>= 7;
+        }
+        self.0.push(rest.to_le_bytes()[0]);
+    }
+
+    pub fn u8(&mut self, value: u8) {
+        self.0.push(value);
+    }
+
+    pub fn u16(&mut self, value: u16) {
+        self.0.extend(value.to_be_bytes());
+    }
+
+    pub fn i32(&mut self, value: i32) {
+        self.0.extend(value.to_be_bytes());
+    }
+
+    pub fn f32(&mut self, value: f32) {
+        self.0.extend(value.to_be_bytes());
+    }
+
+    pub fn f64(&mut self, value: f64) {
+        self.0.extend(value.to_be_bytes());
+    }
+
+    /// Writes bytes without their number.
+    pub fn bytes(&mut self, bytes: &[u8]) {
+        self.0.extend(bytes);
+    }
+
+    /// Writes longs without their number.
+    pub fn longs(&mut self, longs: &[u64]) {
+        self.0
+            .extend(longs.iter().flat_map(|long| long.to_be_bytes()));
     }
 
     pub fn bool(&mut self, value: bool) {

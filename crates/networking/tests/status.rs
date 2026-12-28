@@ -1,6 +1,8 @@
 //! Talks to a running server over TCP, the way a client's server list does.
 #![allow(clippy::expect_used)]
 
+mod client;
+
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -8,7 +10,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::time::{Instant, sleep, timeout};
 use waterlemon_networking::{Authentication, Server};
-use waterlemon_protocol::status::{Players, ServerStatus, Version};
+
+use client::settings;
 
 /// Captured from the official 26.3 client code: protocol 777, `localhost`, port
 /// 25565, intent Status.
@@ -17,24 +20,8 @@ const STATUS_REQUEST: &[u8] = &[1, 0];
 /// The pong has the same bytes.
 const PING: &[u8] = &[9, 1, 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF];
 
-fn status() -> ServerStatus {
-    ServerStatus {
-        version: Version {
-            name: "26.3".into(),
-            protocol: 777,
-        },
-        players: Players { max: 20, online: 3 },
-        description: "A melon".into(),
-    }
-}
-
 async fn start() -> SocketAddr {
-    let server = Server::bind("127.0.0.1:0", &status(), Authentication::Offline)
-        .await
-        .expect("a free port");
-    let address = server.local_address();
-    tokio::spawn(server.run());
-    address
+    client::start(Authentication::Offline, 20).await
 }
 
 async fn connect(address: SocketAddr) -> TcpStream {
@@ -86,7 +73,7 @@ fn after_status_response(received: &[u8]) -> &[u8] {
         serde_json::from_slice::<serde_json::Value>(json).expect("valid JSON"),
         serde_json::json!({
             "version": { "name": "26.3", "protocol": 777 },
-            "players": { "max": 20, "online": 3 },
+            "players": { "max": 20, "online": 0 },
             "description": "A melon",
         })
     );
@@ -181,7 +168,8 @@ async fn slow_client_is_disconnected_after_30_seconds() {
 
 #[tokio::test]
 async fn connections_over_the_limit_wait_for_a_free_slot() {
-    let address = start().await;
+    // Every possible player raises the limit of 256 by one.
+    let address = client::start(Authentication::Offline, 0).await;
     let mut idle = Vec::new();
     for host in 1..=16 {
         for _ in 0..16 {
@@ -239,7 +227,7 @@ async fn exchange_lossy(address: SocketAddr, host: u8) -> Vec<u8> {
 
 #[tokio::test]
 async fn localhost_means_ipv4_like_for_the_client() {
-    let server = Server::bind("localhost:0", &status(), Authentication::Offline)
+    let server = Server::bind("localhost:0", settings(Authentication::Offline, 20))
         .await
         .expect("a free port");
 
@@ -251,7 +239,7 @@ async fn occupied_port_is_reported_with_the_address() {
     let occupied = TcpListener::bind("127.0.0.1:0").await.expect("a free port");
     let address = occupied.local_addr().expect("a bound socket").to_string();
 
-    let error = Server::bind(&address, &status(), Authentication::Offline)
+    let error = Server::bind(&address, settings(Authentication::Offline, 20))
         .await
         .err()
         .expect("the port is taken");
@@ -261,14 +249,8 @@ async fn occupied_port_is_reported_with_the_address() {
 
 #[tokio::test]
 async fn status_too_long_for_the_client_is_reported_before_listening() {
-    let status = ServerStatus {
-        description: "a".repeat(40_000),
-        ..status()
-    };
+    let mut settings = settings(Authentication::Offline, 20);
+    settings.status.description = "a".repeat(40_000);
 
-    assert!(
-        Server::bind("127.0.0.1:0", &status, Authentication::Offline)
-            .await
-            .is_err()
-    );
+    assert!(Server::bind("127.0.0.1:0", settings).await.is_err());
 }

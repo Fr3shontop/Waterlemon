@@ -20,6 +20,7 @@ waterlemon-common.workspace = true
 waterlemon-config.workspace = true
 waterlemon-networking.workspace = true
 waterlemon-protocol.workspace = true
+waterlemon-world.workspace = true
 
 [lints]
 workspace = true

@@ -11,9 +11,11 @@ use tracing::warn;
 use waterlemon_auth::{ServerKey, SessionService, offline_profile};
 use waterlemon_common::{GameProfile, TARGET_VERSION};
 use waterlemon_protocol::handshake::{Intent, Intention};
-use waterlemon_protocol::login::{Clientbound, Serverbound, Translation};
+use waterlemon_protocol::login::{Clientbound, Serverbound};
+use waterlemon_protocol::text::Translation;
 
 use crate::connection::{Connection, ConnectionError};
+use crate::players::Place;
 use crate::session::PlayerSession;
 use crate::{Authentication, Shared};
 
@@ -30,7 +32,10 @@ pub async fn log_in<S: AsyncRead + AsyncWrite + Unpin>(
     shared: &Shared,
 ) -> Result<PlayerSession<S>, ConnectionError> {
     match negotiate(&mut connection, intention, shared).await {
-        Ok(profile) => Ok(PlayerSession::new(profile, connection)),
+        Ok((profile, place)) => {
+            connection.allow_player_packets();
+            Ok(PlayerSession::new(profile, place, connection))
+        }
         Err(error) => {
             if let Some(reason) = refusal(&error) {
                 let packet = Clientbound::Disconnect(reason).encode()?;
@@ -46,7 +51,7 @@ async fn negotiate(
     connection: &mut Connection<impl AsyncRead + AsyncWrite + Unpin>,
     intention: &Intention<'_>,
     shared: &Shared,
-) -> Result<GameProfile, ConnectionError> {
+) -> Result<(GameProfile, Place), ConnectionError> {
     if intention.intent == Intent::Transfer {
         return Err(ConnectionError::Transferred);
     }
@@ -63,12 +68,17 @@ async fn negotiate(
     if !is_valid_name(name) {
         return Err(ConnectionError::InvalidName);
     }
-    let profile = match &shared.authentication {
+    let profile = match &shared.settings.authentication {
         Authentication::Offline => offline_profile(name),
         Authentication::Online { key, sessions } => {
             authenticate(connection, name, key, sessions).await?
         }
     };
+
+    let place = shared
+        .players
+        .join(profile.id)
+        .ok_or(ConnectionError::ServerFull)?;
 
     let compression = Clientbound::Compression {
         threshold: COMPRESSION_THRESHOLD.into(),
@@ -85,7 +95,7 @@ async fn negotiate(
     if Serverbound::decode(&packet)? != Serverbound::LoginAcknowledged {
         return Err(ConnectionError::UnexpectedPacket);
     }
-    Ok(profile)
+    Ok((profile, place))
 }
 
 /// Encrypts the connection and asks Mojang about the player.
@@ -156,6 +166,7 @@ fn refusal(error: &ConnectionError) -> Option<Translation<'static>> {
             &[TARGET_VERSION.name],
         ),
         ConnectionError::Transferred => ("multiplayer.disconnect.transfers_disabled", &[]),
+        ConnectionError::ServerFull => ("multiplayer.disconnect.server_full", &[]),
         ConnectionError::NotVerified { .. } => ("multiplayer.disconnect.unverified_username", &[]),
         ConnectionError::Session(_) => ("multiplayer.disconnect.authservers_down", &[]),
         _ => return None,

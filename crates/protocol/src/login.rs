@@ -1,10 +1,10 @@
 //! The Login state: identifying the player and securing the connection.
 
-use serde::Serialize;
 use uuid::Uuid;
 use waterlemon_common::GameProfile;
 
 use crate::reader::{DecodeError, Reader};
+use crate::text::Translation;
 use crate::writer::{EncodeError, Writer};
 
 const HELLO: i32 = 0;
@@ -131,7 +131,8 @@ impl Clientbound<'_> {
     }
 }
 
-fn write_profile(writer: &mut Writer, profile: &GameProfile) -> Result<(), EncodeError> {
+/// Writes the ID, the name and the properties of a player.
+pub fn write_profile(writer: &mut Writer, profile: &GameProfile) -> Result<(), EncodeError> {
     writer.uuid(profile.id);
     writer.string(&profile.name, MAX_NAME_LENGTH)?;
     writer.count(profile.properties.len(), MAX_PROPERTIES)?;
@@ -144,13 +145,4 @@ fn write_profile(writer: &mut Writer, profile: &GameProfile) -> Result<(), Encod
         }
     }
     Ok(())
-}
-
-/// A message that the client shows in the player's language.
-#[derive(Debug, Clone, Copy, Serialize)]
-pub struct Translation<'a> {
-    #[serde(rename = "translate")]
-    pub key: &'a str,
-    #[serde(rename = "with", skip_serializing_if = "<[_]>::is_empty")]
-    pub arguments: &'a [&'a str],
 }

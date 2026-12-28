@@ -13,6 +13,8 @@ pub enum DecodeError {
     VarIntTooLong,
     #[error("a string or array has a negative length")]
     NegativeLength,
+    #[error("a list has more than {max} elements")]
+    TooManyElements { max: usize },
     #[error("a string is longer than {max} characters")]
     StringTooLong { max: usize },
     #[error("a string is not valid UTF-8")]
@@ -41,6 +43,10 @@ impl<'a> Reader<'a> {
         Ok(value)
     }
 
+    pub fn u8(&mut self) -> Result<u8, DecodeError> {
+        self.array().map(u8::from_be_bytes)
+    }
+
     pub fn u16(&mut self) -> Result<u16, DecodeError> {
         self.array().map(u16::from_be_bytes)
     }
@@ -49,8 +55,25 @@ impl<'a> Reader<'a> {
         self.array().map(i64::from_be_bytes)
     }
 
+    pub fn f32(&mut self) -> Result<f32, DecodeError> {
+        self.array().map(f32::from_be_bytes)
+    }
+
+    pub fn f64(&mut self) -> Result<f64, DecodeError> {
+        self.array().map(f64::from_be_bytes)
+    }
+
     pub fn uuid(&mut self) -> Result<Uuid, DecodeError> {
         self.array().map(Uuid::from_bytes)
+    }
+
+    /// Reads the number of elements that follow.
+    pub fn count(&mut self, max: usize) -> Result<usize, DecodeError> {
+        let count = self.length()?;
+        if count > max {
+            return Err(DecodeError::TooManyElements { max });
+        }
+        Ok(count)
     }
 
     /// Reads a byte array preceded by its length.

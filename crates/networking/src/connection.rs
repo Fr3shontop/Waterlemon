@@ -1,8 +1,10 @@
 //! Exchanging whole packets with a client.
 
 use std::io;
+use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::time::timeout;
 use waterlemon_auth::{InvalidAnswer, SessionError, SharedSecret};
 use waterlemon_protocol::compression::{self, CompressionError};
 use waterlemon_protocol::encryption::{Decryptor, Encryptor};
@@ -14,7 +16,13 @@ use waterlemon_protocol::{DecodeError, EncodeError};
 ///
 /// The largest valid one is a handshake with 787 bytes: three VarInts of 5
 /// bytes, a host name of 5 + 3 * 255 bytes and a port of 2 bytes.
-const MAX_PACKET_LENGTH: usize = 1024;
+const MAX_LOGIN_PACKET_LENGTH: usize = 1024;
+/// The longest packet accepted from a logged in player. Vanilla limits messages
+/// of client mods to 32,767 bytes, and other packets are much shorter in a world
+/// without items.
+const MAX_PLAYER_PACKET_LENGTH: usize = 64 * 1024;
+/// How long a client may take to accept a packet.
+const SEND_LIMIT: Duration = Duration::from_secs(30);
 
 /// Why a connection ended early.
 #[derive(Debug, thiserror::Error)]
@@ -35,6 +43,16 @@ pub enum ConnectionError {
     Decode(#[from] DecodeError),
     #[error("cannot encode a packet: {0}")]
     Encode(#[from] EncodeError),
+    #[error("the server is full")]
+    ServerFull,
+    #[error("the client does not have the vanilla data of this version")]
+    NoVanillaPack,
+    #[error("the client moved to a position that does not exist")]
+    InvalidMovement,
+    #[error("the client did not answer the keep alive correctly")]
+    NoKeepAlive,
+    #[error("the session had to end: {0}")]
+    Kicked(&'static str),
     #[error("the client requested the status twice")]
     RepeatedStatusRequest,
     #[error("the client sent a packet that does not belong here")]
@@ -60,8 +78,10 @@ pub enum ConnectionError {
 /// Turns a byte stream into packets.
 pub struct Connection<S> {
     stream: S,
-    /// Decrypted bytes that do not form a processed packet yet.
+    /// Decrypted bytes, of which the first `processed` are already used.
     received: Vec<u8>,
+    processed: usize,
+    max_packet_length: usize,
     ciphers: Option<(Encryptor, Decryptor)>,
     compression_threshold: Option<usize>,
 }
@@ -70,7 +90,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Connection<S> {
     pub fn new(stream: S) -> Self {
         Self {
             stream,
-            received: Vec::with_capacity(MAX_PACKET_LENGTH),
+            received: Vec::with_capacity(MAX_LOGIN_PACKET_LENGTH),
+            processed: 0,
+            max_packet_length: MAX_LOGIN_PACKET_LENGTH,
             ciphers: None,
             compression_threshold: None,
         }
@@ -80,7 +102,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Connection<S> {
     /// after the last returned packet.
     pub fn enable_encryption(&mut self, secret: &SharedSecret) {
         let mut decryptor = Decryptor::new(secret.as_bytes());
-        decryptor.decrypt(&mut self.received);
+        decryptor.decrypt(&mut self.received[self.processed..]);
         self.ciphers = Some((Encryptor::new(secret.as_bytes()), decryptor));
     }
 
@@ -89,22 +111,31 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Connection<S> {
         self.compression_threshold = Some(threshold);
     }
 
+    /// Accepts the longer packets of logged in players from now on.
+    pub fn allow_player_packets(&mut self) {
+        self.max_packet_length = MAX_PLAYER_PACKET_LENGTH;
+    }
+
     /// Waits for the next packet. Returns `None` if the client disconnected
     /// between packets.
+    ///
+    /// Nothing is lost if the returned future is dropped.
     pub async fn receive(&mut self) -> Result<Option<Vec<u8>>, ConnectionError> {
+        let max_length = self.max_packet_length;
         loop {
-            if let Some(Frame { payload, rest }) = frame::split(&self.received, MAX_PACKET_LENGTH)?
-            {
+            let unprocessed = &self.received[self.processed..];
+            if let Some(Frame { payload, rest }) = frame::split(unprocessed, max_length)? {
                 let packet = match self.compression_threshold {
-                    Some(threshold) => compression::decode(payload, threshold, MAX_PACKET_LENGTH)?,
+                    Some(threshold) => compression::decode(payload, threshold, max_length)?,
                     None => payload.to_vec(),
                 };
-                let processed = self.received.len() - rest.len();
-                self.received.drain(..processed);
+                self.processed = self.received.len() - rest.len();
                 return Ok(Some(packet));
             }
-            // Only reached with less than one frame stored, so the buffer
-            // cannot grow without a limit.
+            // Only reached with less than one frame left, so the buffer cannot
+            // grow without a limit and moving the rest is cheap.
+            self.received.drain(..self.processed);
+            self.processed = 0;
             let stored = self.received.len();
             if self.stream.read_buf(&mut self.received).await? == 0 {
                 return if self.received.is_empty() {
@@ -119,6 +150,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Connection<S> {
         }
     }
 
+    /// Sends a packet. The connection is useless after an error or if the returned
+    /// future is dropped.
     pub async fn send(&mut self, packet: &[u8]) -> Result<(), ConnectionError> {
         let mut bytes = match self.compression_threshold {
             Some(threshold) => frame::encode(&compression::encode(packet, threshold)?)?,
@@ -127,7 +160,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Connection<S> {
         if let Some((encryptor, _)) = &mut self.ciphers {
             encryptor.encrypt(&mut bytes);
         }
-        self.stream.write_all(&bytes).await?;
+        timeout(SEND_LIMIT, self.stream.write_all(&bytes))
+            .await
+            .map_err(|_| ConnectionError::TimedOut)??;
         Ok(())
     }
 
@@ -135,7 +170,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Connection<S> {
     ///
     /// Ignores what the client still sends. Closing with unread data would
     /// reset the connection and could discard the last sent packet.
-    pub async fn close(mut self) -> Result<(), ConnectionError> {
+    pub async fn close(&mut self) -> Result<(), ConnectionError> {
         self.stream.shutdown().await?;
         loop {
             self.received.clear();

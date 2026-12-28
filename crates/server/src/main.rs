@@ -14,12 +14,17 @@ use tracing::{Level, info, warn};
 use waterlemon_auth::{DISCOVERY_URL, KeyError, ServerKey, SessionService};
 use waterlemon_common::TARGET_VERSION;
 use waterlemon_config::{Config, ConfigError, LogLevel};
-use waterlemon_networking::{Authentication, BindError, Server};
+use waterlemon_networking::{Authentication, BindError, Server, Settings};
 use waterlemon_protocol::status::{Players, ServerStatus, Version};
+use waterlemon_world::World;
 
 use crate::cli::Command;
 
 const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+const MAX_PLAYERS: u16 = 100;
+/// How far players see, in chunks.
+const VIEW_DISTANCE: u8 = 10;
 
 /// Exit code for invalid usage, as is customary for Unix tools.
 const USAGE_ERROR: u8 = 2;
@@ -99,20 +104,27 @@ async fn serve(config: Config) -> Result<(), ServerError> {
             name: TARGET_VERSION.name.into(),
             protocol: TARGET_VERSION.protocol,
         },
-        // Players can log in, but there is no world to join yet.
-        players: Players { max: 0, online: 0 },
+        players: Players {
+            max: MAX_PLAYERS,
+            online: 0,
+        },
         description: config.status.motd,
     };
-    let authentication = authentication(config.network.online_mode)?;
-    let server = Server::bind(&config.network.address, &status, authentication).await?;
+    let settings = Settings {
+        status,
+        authentication: authentication(config.network.online_mode)?,
+        world: World::flat(),
+        view_distance: VIEW_DISTANCE,
+    };
+    let server = Server::bind(&config.network.address, settings).await?;
     info!("listening on {}", server.local_address());
 
-    tokio::select! {
-        () = server.run() => {}
-        stop = ctrl_c() => stop.map_err(ServerError::Signal)?,
-    }
-    info!("stopping");
-    Ok(())
+    let stop = async {
+        let result = ctrl_c().await;
+        info!("stopping");
+        result
+    };
+    server.run(stop).await.map_err(ServerError::Signal)
 }
 
 fn max_level(level: LogLevel) -> Level {

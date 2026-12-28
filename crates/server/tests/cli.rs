@@ -169,7 +169,7 @@ fn server_list_shows_the_configured_server() {
         &server.status(),
         &[
             r#""version":{"name":"26.3","protocol":777}"#,
-            r#""players":{"max":0,"online":0}"#,
+            r#""players":{"max":100,"online":0}"#,
             r#""description":"From server.toml""#,
         ],
     );

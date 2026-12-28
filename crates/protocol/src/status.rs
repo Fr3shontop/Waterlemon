@@ -83,6 +83,6 @@ pub struct Version {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Players {
-    pub max: u32,
-    pub online: u32,
+    pub max: u16,
+    pub online: u16,
 }

@@ -1694,7 +1694,9 @@ dependencies = [
  "uuid",
  "waterlemon-auth",
  "waterlemon-common",
+ "waterlemon-data",
  "waterlemon-protocol",
+ "waterlemon-world",
 ]
 
 [[package]]
@@ -1710,6 +1712,7 @@ dependencies = [
  "thiserror",
  "uuid",
  "waterlemon-common",
+ "waterlemon-data",
  "waterlemon-nbt",
 ]
 
@@ -1726,6 +1729,15 @@ dependencies = [
  "waterlemon-config",
  "waterlemon-networking",
  "waterlemon-protocol",
+ "waterlemon-world",
+]
+
+[[package]]
+name = "waterlemon-world"
+version = "0.1.0"
+dependencies = [
+ "waterlemon-common",
+ "waterlemon-data",
 ]
 
 [[package]]

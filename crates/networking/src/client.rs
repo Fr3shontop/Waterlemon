@@ -1,43 +1,60 @@
 //! The conversation with a single client.
 
-use std::net::SocketAddr;
+use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncWrite};
-use tracing::info;
+use tokio::time::timeout;
 use waterlemon_protocol::handshake::{Intent, Intention};
 use waterlemon_protocol::status::{Clientbound, Serverbound};
 
 use crate::Shared;
 use crate::connection::{Connection, ConnectionError};
 use crate::login::log_in;
+use crate::session::PlayerSession;
 
-/// Shown to players who logged in, because there is no world to enter yet.
-const NOT_PLAYABLE: &str = "Waterlemon: login works, but playing is not supported yet.";
+/// Time until the client must have entered the world, so that a client sending
+/// single bytes cannot hold a connection forever. Vanilla allows 30 seconds of
+/// silence between reads.
+const TIME_LIMIT: Duration = Duration::from_secs(30);
 
 /// Talks to a client until either side ends the connection.
 pub async fn serve_client(
     stream: impl AsyncRead + AsyncWrite + Unpin,
-    peer: SocketAddr,
     shared: &Shared,
 ) -> Result<(), ConnectionError> {
+    let session = timeout(TIME_LIMIT, prepare(stream, shared))
+        .await
+        .map_err(|_| ConnectionError::TimedOut)??;
+    match session {
+        Some(session) => session.play(shared).await,
+        None => Ok(()),
+    }
+}
+
+/// Handles everything before the world. Returns `None` if the client does not
+/// want to play.
+async fn prepare<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: S,
+    shared: &Shared,
+) -> Result<Option<PlayerSession<S>>, ConnectionError> {
     let mut connection = Connection::new(stream);
     let Some(packet) = connection.receive().await? else {
-        return Ok(());
+        return Ok(None);
     };
     let intention = Intention::decode(&packet)?;
     if intention.intent == Intent::Status {
-        return serve_status(connection, &shared.status_response).await;
+        serve_status(connection, shared).await?;
+        return Ok(None);
     }
-    let session = log_in(connection, &intention, shared).await?;
-    let profile = session.profile();
-    info!(%peer, name = profile.name, id = %profile.id, "player logged in");
-    session.disconnect(NOT_PLAYABLE).await
+    let mut session = log_in(connection, &intention, shared).await?;
+    session.configure(shared).await?;
+    Ok(Some(session))
 }
 
 /// Like vanilla, answers one status request and disconnects after a ping.
 async fn serve_status(
     mut connection: Connection<impl AsyncRead + AsyncWrite + Unpin>,
-    status_response: &[u8],
+    shared: &Shared,
 ) -> Result<(), ConnectionError> {
     let mut answered = false;
     while let Some(packet) = connection.receive().await? {
@@ -46,7 +63,7 @@ async fn serve_status(
                 return Err(ConnectionError::RepeatedStatusRequest);
             }
             Serverbound::StatusRequest => {
-                connection.send(status_response).await?;
+                connection.send(&shared.status_response()?).await?;
                 answered = true;
             }
             Serverbound::PingRequest { time } => {
@@ -61,35 +78,27 @@ async fn serve_status(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::LazyLock;
+
     use proptest::prelude::*;
 
-    use uuid::Uuid;
-
     use super::*;
-    use crate::Authentication;
 
     const HANDSHAKE: &[u8] = b"\x10\x00\x89\x06\x09localhost\x63\xDD\x01";
     /// A handshake and a login packet of a player named `a`.
     const LOGIN: &[u8] = b"\x10\x00\x89\x06\x09localhost\x63\xDD\x02\x13\x00\x01a0123456789ABCDEF";
-    const STATUS_RESPONSE: &[u8] = b"\x00\x02{}";
 
-    fn shared() -> Shared {
-        Shared {
-            status_response: STATUS_RESPONSE.into(),
-            authentication: Authentication::Offline,
-            session_id: Uuid::nil(),
-        }
-    }
+    static SHARED: LazyLock<Shared> = LazyLock::new(Shared::for_tests);
 
     /// Serves a client that sends `input` and disconnects. Runs in the calling
     /// thread, so a panic fails the test.
     fn serve(input: &[u8]) -> (Result<(), ConnectionError>, Vec<u8>) {
         let mut stream = tokio::io::join(input, Vec::new());
-        let peer = SocketAddr::from(([127, 0, 0, 1], 1));
         let result = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
             .build()
             .map_err(ConnectionError::Io)
-            .and_then(|runtime| runtime.block_on(serve_client(&mut stream, peer, &shared())));
+            .and_then(|runtime| runtime.block_on(serve_client(&mut stream, &SHARED)));
         (result, stream.into_inner().1)
     }
 

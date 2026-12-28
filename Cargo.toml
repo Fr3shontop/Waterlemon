@@ -12,9 +12,11 @@ publish = false
 waterlemon-auth = { path = "crates/auth" }
 waterlemon-common = { path = "crates/common" }
 waterlemon-config = { path = "crates/config" }
+waterlemon-data = { path = "crates/data" }
 waterlemon-networking = { path = "crates/networking" }
 waterlemon-nbt = { path = "crates/nbt" }
 waterlemon-protocol = { path = "crates/protocol" }
+waterlemon-world = { path = "crates/world" }
 
 aes = "0.9.4"
 cfb8 = "0.9.1"
