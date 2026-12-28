@@ -126,7 +126,8 @@ pub fn render(registries: &[Registry]) -> Result<String> {
     Ok(code)
 }
 
-fn path(name: &str) -> Result<&str> {
+/// The directory of a registry in the data pack.
+pub fn path(name: &str) -> Result<&str> {
     name.strip_prefix("minecraft:")
         .ok_or_else(|| format!("{name} is not a vanilla registry").into())
 }

@@ -4,6 +4,7 @@
 
 mod blocks;
 mod registries;
+mod tags;
 
 use std::path::{self, Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -47,10 +48,19 @@ fn run() -> Result<()> {
         .iter()
         .map(|name| registries::list(&generated.join("data"), name))
         .collect::<Result<Vec<_>>>()?;
+    let tags = built_in
+        .iter()
+        .chain(&synchronized)
+        .map(|registry| {
+            let tags = tags::list(&generated.join("data"), registry)?;
+            Ok((registry.name.as_str(), tags))
+        })
+        .collect::<Result<Vec<_>>>()?;
     let blocks = blocks::parse(&read(&generated.join("reports/blocks.json"))?)?;
 
     write("registries.rs", &registries::render(&built_in)?)?;
     write("synchronized.rs", &registries::render(&synchronized)?)?;
+    write("tags.rs", &tags::render(&tags))?;
     write("blocks.rs", &blocks::render(&blocks))
 }
 

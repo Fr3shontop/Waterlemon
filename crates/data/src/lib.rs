@@ -9,6 +9,7 @@ mod generated {
     pub mod blocks;
     pub mod registries;
     pub mod synchronized;
+    pub mod tags;
 }
 
 pub use generated::blocks::BLOCKS;
@@ -18,6 +19,8 @@ pub use generated::registries;
 /// Registries that the server sends to every client that joins, in the vanilla
 /// order.
 pub use generated::synchronized;
+/// The tags of all registries that have any.
+pub use generated::tags::ALL as TAGS;
 
 /// A list of game elements of one kind, e.g. of all items.
 #[derive(Debug)]
@@ -37,6 +40,22 @@ impl Registry {
         let position = self.entries.iter().position(|name| *name == entry)?;
         u16::try_from(position).ok()
     }
+}
+
+/// The tags of one registry.
+#[derive(Debug)]
+pub struct RegistryTags {
+    pub registry: &'static str,
+    /// Sorted by name.
+    pub tags: &'static [Tag],
+}
+
+/// A named group of registry entries, e.g. all blocks that an axe mines.
+#[derive(Debug)]
+pub struct Tag {
+    pub name: &'static str,
+    /// Numeric IDs in the registry.
+    pub entries: &'static [u16],
 }
 
 /// A block and the numeric IDs of its states.

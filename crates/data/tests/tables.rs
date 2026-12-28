@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use waterlemon_data::{BLOCKS, Registry, registries, synchronized};
+use waterlemon_data::{BLOCKS, Registry, TAGS, registries, synchronized};
 
 #[test]
 fn tables_are_complete() {
@@ -133,4 +133,28 @@ fn ids_match_the_official_reports() {
             "{name}"
         );
     }
+}
+
+#[test]
+fn tags_list_different_entries_of_their_registry() {
+    let mut count = 0;
+    for tags in &TAGS {
+        let registry = registries::ALL
+            .into_iter()
+            .chain(synchronized::ALL)
+            .find(|registry| registry.name == tags.registry)
+            .expect("a known registry");
+        assert!(tags.tags.is_sorted_by(|a, b| a.name < b.name));
+        for tag in tags.tags {
+            let entries: HashSet<_> = tag.entries.iter().collect();
+            assert_eq!(entries.len(), tag.entries.len(), "{}", tag.name);
+            assert!(
+                entries
+                    .iter()
+                    .all(|id| usize::from(**id) < registry.entries.len())
+            );
+            count += 1;
+        }
+    }
+    assert_eq!((TAGS.len(), count), (15, 773));
 }
