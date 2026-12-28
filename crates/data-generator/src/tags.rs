@@ -106,7 +106,7 @@ pub fn render(registries: &[(&str, Vec<Tag>)]) -> String {
     }
     format!(
         "{HEADER}\nuse crate::{{RegistryTags, Tag}};\n\n\
-         pub static ALL: [RegistryTags; {count}] = [\n{all}];\n"
+        pub static ALL: [RegistryTags; {count}] = [\n{all}];\n"
     )
 }
 
