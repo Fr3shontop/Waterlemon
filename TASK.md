@@ -91,17 +91,17 @@
 
 ## Stage 5 — Minimal world and player join
 
-- [ ] Complete the Configuration state: known packs, registries and tags.
-- [ ] Create the `world` crate.
-- [ ] Design the `BlockPos`, `ChunkPos`, `Chunk`, `BlockState` and `Dimension` types.
-- [ ] Implement a minimal test world.
-- [ ] Implement sending the world and chunk packets required by 26.3.
-- [ ] Implement player spawning.
-- [ ] Implement position synchronization and basic movement.
-- [ ] Implement basic world time handling.
-- [ ] Add safe player disconnection.
-- [ ] Disconnect the older session when the same player logs in again.
-- [ ] Verify joining with a vanilla client.
+- [x] Complete the Configuration state: known packs, registries and tags.
+- [x] Create the `world` crate.
+- [x] Design the `BlockPos`, `ChunkPos`, `Chunk`, `BlockState` and `Dimension` types.
+- [x] Implement a minimal test world.
+- [x] Implement sending the world and chunk packets required by 26.3.
+- [x] Implement player spawning.
+- [x] Implement position synchronization and basic movement.
+- [x] Implement basic world time handling.
+- [x] Add safe player disconnection.
+- [x] Disconnect the older session when the same player logs in again.
+- [x] Verify joining with a vanilla client.
 
 **Acceptance:** a player can join the server and see a minimal world without protocol errors. Do not claim terrain generation if the world is only a test world.
 

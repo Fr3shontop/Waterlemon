@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes the target architecture. **So far only `server`, `config`, `common`, `protocol`, `auth`, `networking`, `nbt`, `data` and `data-generator` exist.** Every further crate is created in the stage that needs it, as planned in [TASK.md](../../TASK.md).
+This document describes the target architecture. **So far only `server`, `config`, `common`, `protocol`, `auth`, `networking`, `nbt`, `data`, `data-generator` and `world` exist.** Every further crate is created in the stage that needs it, as planned in [TASK.md](../../TASK.md).
 
 ## Crates
 
@@ -10,7 +10,7 @@ The `config` crate lives in `crates/config` and its package is called `waterlemo
 | --- | --- |
 | `server` | the `waterlemon` binary, startup and module composition |
 | `config` | loading and validating the configuration |
-| `common` | shared types: the target game version, later UUIDs, positions and vectors |
+| `common` | shared types: the target game version, player profiles, positions and vectors |
 | `protocol` | framing, codec, packet types, protocol states |
 | `networking` | connections, sessions, packet routing |
 | `auth` | login and session verification |

@@ -34,6 +34,7 @@ The metadata address comes from the [version manifest](https://piston-meta.mojan
 | Registries and their IDs | `reports/registries.json` |
 | Registries that a server sends to clients | the list `RegistryDataLoader.SYNCHRONIZED_REGISTRIES` in `server-26.3.jar`; the entries are the files in `data/minecraft/<registry>`, sorted by name |
 | Blocks and block states | `reports/blocks.json` |
+| Tags | `data/minecraft/tags/<registry>` in the output of the generator |
 | List of data component types | `reports/registries.json`, registry `minecraft:data_component_type` |
 | Default item components | `reports/minecraft/components/item/` |
 | Biome parameters | `reports/biome_parameters/` |
@@ -108,6 +109,7 @@ A separate program compared `crates/data` with the official data, entry by entry
 - All 7053 entries of the 95 built-in registries have the IDs from `registries.json`.
 - All 35,723 block states have the IDs, properties and defaults from `blocks.json`.
 - The 432 entries of the 32 synchronized registries have the same order as in the data that the official `RegistrySynchronization` class prepares for clients.
+- The 773 tags of 15 registries have the same entries in the same order as in the data that the official `TagNetworkSerialization` class prepares for clients.
 
 ## Legal rules
 

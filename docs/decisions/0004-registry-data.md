@@ -5,7 +5,7 @@
 
 ## Context
 
-The server needs the names and numeric IDs of the 26.3 registries, blocks and block states. The official server can print them, but [ADR 0002](0002-target-version-and-data-sources.md) keeps Mojang files and raw reports out of the repository. These options were considered:
+The server needs the names and numeric IDs of the 26.3 registries, blocks, block states and tags. The official server can print them, but [ADR 0002](0002-target-version-and-data-sources.md) keeps Mojang files and raw reports out of the repository. These options were considered:
 
 | Option | Drawback |
 | --- | --- |
@@ -17,7 +17,7 @@ The server needs the names and numeric IDs of the 26.3 registries, blocks and bl
 ## Decision
 
 1. `waterlemon-data-generator` runs the data generator of the official server and turns the result into Rust code in `crates/data/src/generated`. This code is committed.
-2. The tables contain only names, property values and numeric IDs. A server has to know them to talk to the official client. Everything else, e.g. recipes, loot tables, structures, textures and texts, stays out.
+2. The tables contain only names, property values, numeric IDs and the members of tags. A server has to know them to talk to the official client. Everything else, e.g. recipes, loot tables, structures, textures and texts, stays out.
 3. The generator accepts only the `server.jar` with the checksum from [Data sources](../protocol/data-sources.md). It stops when a report does not have the expected structure.
 4. Handwritten code stays outside of `generated`. The tests of `waterlemon-data` check that names are unique and that IDs have no gaps.
 

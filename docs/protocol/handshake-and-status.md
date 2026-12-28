@@ -57,15 +57,14 @@ Waterlemon is stricter than vanilla where a real client cannot notice it.
 | Time | 30 seconds without receiving data | 30 seconds for the whole connection |
 | Invalid UTF-8 | replaced with U+FFFD | the connection ends |
 
-At most 256 clients are served at the same time. Further ones wait in the queue of the operating system. One address can use at most 16 of these places.
+At most 256 clients are served at the same time, in addition to the maximum number of players. Further ones wait in the queue of the operating system. One address can use at most 16 of these places.
 
 ## Not supported yet
 
-- Login and Transfer are described in [Login](login.md).
 - The older query format handled in vanilla by `LegacyQueryHandler`.
 
 ## Verification
 
 On 2026-12-28 the server was queried by the official 26.3 networking code, started with `Connection.initiateServerboundStatusConnection`. It decoded the status, found the protocol number equal to its own and received a pong with the right time. The packets used in the tests were captured from the same code.
 
-The complete game has not been used for a test yet. To try it, start the server, open Minecraft 26.3 on the same computer and add a server with the address `localhost`.
+To try it, start the server, open Minecraft 26.3 on the same computer and add a server with the address `localhost`.

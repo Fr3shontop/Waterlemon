@@ -1,6 +1,6 @@
 # Login
 
-How a player joins, from the handshake to the start of the Configuration state. After that Waterlemon disconnects the player with a message, because there is no world yet.
+How a player joins, from the handshake to the start of the Configuration state. [Configuration and Play](configuration-and-play.md) describes what comes next.
 
 Framing, basic types and sources are the same as in [Handshake and Status](handshake-and-status.md).
 
@@ -65,9 +65,9 @@ With `online_mode = false` nobody is verified and nothing is encrypted. The prof
 | Limit | Waterlemon |
 | --- | --- |
 | Packet from the client, also after decompression | 1024 bytes |
-| Whole connection, including verification | 30 seconds |
+| Login and Configuration, including verification | 30 seconds |
 | Request to Mojang | 10 seconds and 256 KiB |
-| Connections in total | 256 |
+| Connections in total | 256 and one for every possible player |
 | Connections from one IPv4 address or IPv6 /64 network | 16 |
 
 ## Differences from vanilla
@@ -75,7 +75,6 @@ With `online_mode = false` nobody is verified and nothing is encrypted. The prof
 - An empty player name is refused.
 - A login that takes too long is closed without a message.
 - A protocol violation closes the connection without a message.
-- Joining twice with the same account is not detected yet.
 - `prevent-proxy-connections` does not exist.
 - Transfers from other servers are refused, which is also the vanilla default.
 
