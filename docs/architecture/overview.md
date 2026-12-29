@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes the target architecture. **So far `commands`, `permissions`, `events`, `plugin-api` and `plugin-runtime` do not exist.** Every further crate is created in the stage that needs it, as planned in [TASK.md](../../TASK.md).
+This document describes the target architecture. **So far `events`, `plugin-api` and `plugin-runtime` do not exist.** Every further crate is created in the stage that needs it, as planned in [TASK.md](../../TASK.md).
 
 ## Crates
 
@@ -20,7 +20,7 @@ The `config` crate lives in `crates/config` and its package is called `waterlemo
 | `world` | chunks, regions, world generation and storage |
 | `gameplay` | players, entities, tick, mechanics |
 | `commands` | command dispatcher and arguments |
-| `permissions` | permissions and roles |
+| `permissions` | roles, permissions and bans, and the file that keeps them |
 | `events` | events and event bus |
 | `plugin-api` | public types for plugins |
 | `plugin-runtime` | plugin lifecycle, sandbox, host functions |
@@ -55,6 +55,7 @@ The official report for 26.3 lists five states: `handshake`, `status`, `login`, 
 | Everything that happens in the world | the game thread, which owns the world and the players |
 | Reading, generating, lighting and saving chunks | up to four threads of the [world](world.md) |
 | Encoding and compressing chunks for clients | the pool for blocking work of Tokio |
+| Reading the console | a thread that only passes the lines on |
 
 The game thread runs 20 ticks per second. It never waits for the network or the disk. Modules communicate through bounded channels:
 
@@ -62,8 +63,11 @@ The game thread runs 20 ticks per second. It never waits for the network or the 
 | --- | --- |
 | packets of a player → game, 256 | the server stops reading from this player |
 | ticks of the game → player, 600 | the player reads too slowly and is disconnected |
+| lines of the console → game, 16 | the console is read later |
 | game → threads of the world, 1024 each | the game tries again in the next tick |
 | loaded chunks → game, 256 | the threads of the world wait |
+
+Commands run in the game thread, so they never see a half finished tick. `/stop` closes the channel through which players join. The server notices that and stops like after Ctrl+C.
 
 When the server stops, the players are disconnected first, then the game saves the world, then the process ends. The world is also saved if a tick panics.
 

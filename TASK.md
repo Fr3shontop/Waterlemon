@@ -136,16 +136,31 @@
 
 ## Stage 8 — Commands and permissions
 
-- [ ] Create the `commands` crate.
-- [ ] Create the `permissions` crate.
-- [ ] Implement a command dispatcher.
-- [ ] Implement arguments and validation.
-- [ ] Add basic administration commands.
-- [ ] Add a permission system.
-- [ ] Add tab completion according to the protocol.
-- [ ] Prepare tests for commands and access control.
+- [x] Create the `commands` crate.
+- [x] Create the `permissions` crate.
+- [x] Implement a command dispatcher.
+- [x] Implement arguments and validation.
+- [x] Add basic administration commands.
+- [x] Add a permission system.
+- [x] Add tab completion according to the protocol.
+- [x] Prepare tests for commands and access control.
 
 **Acceptance:** commands work from the console and/or the client within their scope, and missing permissions are enforced on the server side.
+
+## Stage 8a — World generation like vanilla
+
+- [ ] Decide in an ADR where the parameters of the generator come from and what may be in the repository (ADR 0002).
+- [ ] Implement the random number generators and the noises of 26.3.
+- [ ] Generate the shape of the terrain with its water and lava.
+- [ ] Generate the biomes and send them to clients.
+- [ ] Generate the surface: grass, sand, snow and the other top layers.
+- [ ] Generate caves and canyons.
+- [ ] Generate ores, trees, plants and the other decorations.
+- [ ] Decide what is possible for structures such as villages, whose templates belong to Mojang.
+- [ ] Compare generated chunks with those of the official generator in tests.
+- [ ] Measure the time that a chunk takes and keep it out of the tick.
+
+**Acceptance:** with the same seed, the recorded chunks have the same blocks and biomes as those of the official 26.3 generator. Every difference, for example a missing structure, is documented.
 
 ## Stage 9 — Event bus and plugin API
 

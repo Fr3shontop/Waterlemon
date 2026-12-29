@@ -34,9 +34,11 @@ Other packets of the client in this state, e.g. its settings and brand, are igno
 | 7 | `set_default_spawn_position` | 99 | where compasses point to |
 | 8 | `game_event` 13 | 39 | the chunks are coming; without it the loading screen never closes |
 | 9 | `set_chunk_cache_center` | 96 | the chunk of the player |
-| 10 | `system_chat` | 124 | who joined |
-| 11 | `set_health`, `container_set_content` | 106, 18 | health and items |
-| 12 | `chunk_batch_start`, `level_chunk_with_light`, `chunk_batch_finished` | 12, 46, 11 | groups of chunks |
+| 10 | `entity_event` 24 or 26 | 34 | whether the client may complete selectors and change the game mode with F3 + F4 |
+| 11 | `commands` | 16 | all commands that the player may use |
+| 12 | `system_chat` | 124 | who joined |
+| 13 | `set_health`, `container_set_content` | 106, 18 | health and items |
+| 14 | `chunk_batch_start`, `level_chunk_with_light`, `chunk_batch_finished` | 12, 46, 11 | groups of chunks |
 
 The client answers with `player_loaded` (44) when it shows the world. Until then, but for at most 3 seconds, the player can neither act nor get hurt.
 
@@ -82,7 +84,15 @@ Positions are limited to ±30,000,000 blocks horizontally and ±20,000,000 verti
 | `attack` | `damage_event`, sounds and `set_entity_motion` |
 | `client_command` 0 after a death | `respawn` (84), a teleport, `game_event` 13, then health and items; the client keeps the chunks |
 | `chat` | `system_chat` for everybody, so messages are not signed |
-| `chat_command` | the message that the command does not exist |
+| `chat_command` | what the command answers, as `system_chat` |
+| `command_suggestion` | `command_suggestions` (15), at most one per tick, for the last request |
+| `change_game_mode` | the same as for `/gamemode`; without the permission nothing |
+
+### Commands
+
+The packet `commands` contains a tree of words and arguments without those that the player may not use. The client uses it to color what is typed, to complete words and to refuse commands that cannot be right. It asks the server only for arguments with the property `minecraft:ask_server`: the command after `/help`, roles, and the players after `/op`, `/deop` and `/pardon`. The packets of the steps 10 and 11 are sent again after a respawn and whenever the roles of the player change.
+
+Commands that not everybody may use have the flag "restricted". The client then asks for a confirmation if somebody clicks on a text that would run them.
 
 ### Other players and entities
 
@@ -98,6 +108,11 @@ Positions are limited to ±30,000,000 blocks horizontally and ±20,000,000 verti
 | the player floats in the air | `multiplayer.disconnect.flying` |
 | an attack on an item or on the own body | `multiplayer.disconnect.invalid_entity_attacked` |
 | the saved data of the player cannot be read | `multiplayer.disconnect.invalid_player_data` |
+| characters that are not allowed in a message or a command | `multiplayer.disconnect.illegal_characters` |
+| too many messages and commands | `disconnect.spam` |
+| `/kick`, `/ban` | the reason, or `multiplayer.disconnect.kicked` and `multiplayer.disconnect.banned` |
+| a banned player tries to join | `multiplayer.disconnect.banned.reason` |
+| the player does not have the permission `server.join` | `multiplayer.disconnect.not_whitelisted` |
 | the server stops | `multiplayer.disconnect.server_shutdown` |
 | the server is full, already during the login | `multiplayer.disconnect.server_full` |
 

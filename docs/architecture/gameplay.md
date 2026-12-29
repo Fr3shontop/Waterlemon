@@ -9,12 +9,13 @@ What happens in the game thread, and which parts of vanilla are still missing. T
 The game thread owns the world and all players, so the order inside a tick is fixed:
 
 1. Let in new players whose data and place are loaded, and give dead players a new life.
-2. Handle the packets of every player.
-3. Take in loaded chunks and unload those that nobody needs.
-4. Update blocks and move items and falling blocks.
-5. Go on with digging, picking up, the void and health for every player.
-6. Send changed blocks, light, health and inventories, then new chunks.
-7. Tell everybody how the entities near them have moved.
+2. Handle the packets of every player. Commands run at once.
+3. Run the commands from the console and complete those that players type.
+4. Take in loaded chunks and unload those that nobody needs.
+5. Update blocks and move items and falling blocks.
+6. Go on with digging, picking up, the void and health for every player.
+7. Send changed blocks, light, health and inventories, then new chunks.
+8. Tell everybody how the entities near them have moved.
 
 There are 20 ticks per second. If the server is late, it catches up. After more than 2 seconds it skips the missed ticks and writes a warning. With `logging.level = "debug"`, the log shows the average and the longest duration of a tick and the longest delay once per minute.
 
@@ -31,6 +32,7 @@ There are 20 ticks per second. If the server is late, it catches up. After more 
 | Damage | Falls, the void and other players. Strength over time, critical hits, sprinting, armor and wear of the equipment. |
 | Death | Players lose their items and start again at the spawn point. Health comes back slowly. |
 | Chat | Messages reach everybody. There is a limit against spam. |
+| Commands | [Commands and roles](../administration/commands-and-roles.md) lists them. The server checks the permission before it even reads the arguments. |
 | Saving | Players, items on the ground and falling blocks are the same after a restart. |
 
 The client is never trusted about its position, its items, the reach or the result of an action.
@@ -55,6 +57,7 @@ These differ from vanilla on purpose:
 - In fights: sweeping hits, the knockback resistance of netherite armor and names of weapons in messages about deaths.
 - Farmland does not turn into dirt when somebody lands on it.
 - Text on signs.
+- Most commands of vanilla, see [the differences](../administration/commands-and-roles.md#differences-from-vanilla).
 - A setting that forbids fights between players.
 - The Nether and the End. Players who were there start at the spawn point.
 

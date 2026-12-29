@@ -8,7 +8,7 @@ Waterlemon is an independent server engine for Minecraft: Java Edition 26.3, wri
 
 ## Status
 
-The project is at an early stage. Players can join with the official client and explore a world with simple terrain. They see each other, break and place blocks, use their inventory, chat, fight, die and start again. The world and the players are saved in the format of vanilla. **Most of vanilla is still missing**, e.g. creatures, crafting, containers, flowing water, redstone and commands. [Game mechanics](docs/architecture/gameplay.md) has the full list. [TASK.md](TASK.md) tracks the progress.
+The project is at an early stage. Players can join with the official client and explore a world with simple terrain. They see each other, break and place blocks, use their inventory, chat, fight, die and start again. Administrators have commands, roles and bans. The world and the players are saved in the format of vanilla. **Most of vanilla is still missing**, e.g. creatures, crafting, containers, flowing water and redstone. [Game mechanics](docs/architecture/gameplay.md) has the full list. [TASK.md](TASK.md) tracks the progress.
 
 | Item | Value |
 | --- | --- |
@@ -29,7 +29,7 @@ You need a current stable [Rust](https://rustup.rs/) and a C compiler, e.g. `bui
 cargo run
 ```
 
-The server listens on port 25565 until you press Ctrl+C. Then it saves the world and stops. To see it in the game, start Minecraft 26.3 on the same computer and add a server with the address `localhost`.
+The server listens on port 25565 until you type `stop` or press Ctrl+C. Then it saves the world and stops. Type `op NAME` to make a player an administrator, see [Commands and roles](docs/administration/commands-and-roles.md). To see it in the game, start Minecraft 26.3 on the same computer and add a server with the address `localhost`.
 
 ### Configuration
 
@@ -42,6 +42,7 @@ The first start creates `server.toml` in the current directory. The file is the 
 | `players.max` | `100` | how many players can play at the same time |
 | `players.view_distance` | `10` | how far players see, in chunks |
 | `players.game_mode` | `"survival"` | what new players can do: `"survival"`, `"creative"`, `"adventure"` or `"spectator"` |
+| `roles` | `default`, `moderator` and `admin` | what players may do, see [Commands and roles](docs/administration/commands-and-roles.md#roles) |
 | `world.directory` | `"world"` | where the world is saved |
 | `world.generator` | `"terrain"` | how a new world looks: `"terrain"` or `"flat"` |
 | `world.seed` | `""` | a number or text for the terrain of a new world, empty for a random one |
@@ -59,6 +60,7 @@ cargo run -- --help
 
 ## Documentation
 
+- [Commands and roles for administrators](docs/administration/commands-and-roles.md)
 - [Architecture](docs/architecture/overview.md)
 - [The world: files, light and terrain](docs/architecture/world.md)
 - [Game mechanics and what is missing](docs/architecture/gameplay.md)

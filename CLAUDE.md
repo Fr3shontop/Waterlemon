@@ -130,6 +130,7 @@ Do not assume that `Arc<Mutex<...>>` is a good solution everywhere. Choose the o
 - Packet parsing must withstand truncated, malformed and malicious data.
 - Add codec round-trip tests and compatibility tests with real clients.
 - Keep data generated from official or legally available sources separate from logic. Record the source version and how it was generated.
+- The source code of Minecraft can be read at <https://mcsrc.dev/>. The site downloads the official JAR from Mojang into the browser and decompiles it there. Use it to see how the game really behaves, for example how it generates the world, instead of guessing. Write our own code: nothing decompiled goes into the repository (ADR 0002).
 - Do not copy code from Pumpkin or other projects without checking the license and the obligations it brings.
 
 ## 8. Plugin system requirements
