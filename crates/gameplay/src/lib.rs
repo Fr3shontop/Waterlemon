@@ -7,8 +7,16 @@
 mod chunk_packet;
 mod chunks;
 mod game;
+#[allow(dead_code)]
+mod inventory;
+#[allow(dead_code)]
+mod item;
 mod movement;
+#[allow(dead_code)]
+mod physics;
 mod player;
+#[cfg(test)]
+mod testing;
 mod view;
 
 use std::convert::Infallible;

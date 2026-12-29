@@ -1,0 +1,1312 @@
+start survival 0 1=iron_helmet*1 2=shield*1/1 3=stone*1 9=ender_pearl*1 10=ender_pearl*8 12=dirt*1 13=iron_boots*1 14=dirt*1 15=ender_pearl*1 16=iron_boots*1 17=iron_boots*1 18=shield*1/2 19=stone*1 20=iron_sword*1/1 21=stone*49 23=iron_sword*1 24=stone*1 25=iron_sword*1/1 26=iron_sword*1/2 27=dirt*21 28=stone*49 29=carved_pumpkin*1 30=dirt*1 32=iron_boots*1 33=iron_boots*1 34=dirt*29 35=dirt*1 36=iron_sword*1/3 38=stone*1 39=iron_sword*1/3 40=stone*1 41=ender_pearl*7 43=iron_sword*1 44=ender_pearl*15 45=shield*1/1
+click -999 8 5
+click 17 9 5
+click 27 9 5
+click 33 9 5
+click 11 9 5
+click 9 9 5
+click -999 10 5
+click 34 0 1 34=- 37=dirt*29
+click -999 0 5
+click 15 1 5
+click 35 1 5
+click 6 1 5
+click 13 1 5
+click 21 1 5
+click -999 2 5
+click 36 2 2 36=stone*1 38=iron_sword*1/3
+click 42 0 4
+click 10 1 4 10=- drop=ender_pearl*8
+click 42 1 1
+click 36 0 1 19=stone*2 36=-
+click 12 1 1 12=- 37=dirt*30
+click 25 1 1 25=- 36=iron_sword*1/1
+click 37 0 1 14=dirt*31 37=-
+click 45 2 3
+click 42 1 0
+click -999 4 5
+click 9 5 5
+click 20 5 5
+click 18 5 5
+click 6 5 5
+click 18 5 5
+click -999 6 5
+click 36 1 1 10=iron_sword*1/1 36=-
+click 7 0 0
+click -999 1 0
+click -999 0 0
+click 36 0 0
+click 20 1 1 20=- 36=iron_sword*1/1
+click 7 1 0
+click 22 8 2 22=ender_pearl*15 44=-
+start survival 1 4=stone*1 12=stone*34 14=dirt*4 15=carved_pumpkin*45 17=iron_helmet*1/3 18=stone*42 19=stone*1 21=iron_boots*1 24=shield*1 25=dirt*42 29=stone*32 30=shield*1 32=stone*1 33=dirt*1 34=iron_helmet*1/3 35=dirt*22 38=iron_boots*1 41=ender_pearl*1 42=stone*47 43=iron_boots*1/1 44=carved_pumpkin*1 45=stone*25
+click -999 0 5
+click 30 1 5
+click 37 1 5
+click 22 1 5
+click -999 2 5
+click 1 0 1
+click 3 4 2
+click -999 0 5
+click -999 2 5
+click 41 0 0 41=- cursor=ender_pearl*1
+click 37 1 0 37=ender_pearl*1 cursor=-
+click 32 1 1 32=- 42=stone*48
+click -999 0 0
+click 22 8 2 22=carved_pumpkin*1 44=-
+click 0 0 0
+click 43 0 0 43=- cursor=iron_boots*1/1
+click 4 2 2 4=iron_boots*1 38=stone*1
+click 16 1 0 16=iron_boots*1/1 cursor=-
+click -999 4 5
+click 31 5 5
+click 19 5 5
+click 27 5 5
+click 22 5 5
+click 32 5 5
+click -999 6 5
+click -999 1 0
+click 3 0 0
+click 2 1 1
+click -999 8 5
+click 16 9 5
+click 35 9 5
+click -999 10 5
+click 22 1 1 5=carved_pumpkin*1 22=-
+click 35 0 0 35=- cursor=dirt*22
+click 40 1 1
+click -999 0 5
+click 17 0 1
+click 3 0 1
+click 19 6 2 19=stone*48 42=stone*1
+click 40 1 0 40=dirt*1 cursor=dirt*21
+start survival 2 3=iron_sword*1/3 4=dirt*1 9=iron_sword*1 14=stone*1 30=stone*1 34=ender_pearl*6 37=shield*1 39=carved_pumpkin*1 41=stone*28 42=iron_helmet*1 43=carved_pumpkin*62 44=dirt*1
+click 39 2 3
+click -999 8 5
+click 3 9 5
+click 19 9 5
+click 6 9 5
+click -999 10 5
+click -999 0 0
+click -999 8 5
+click 1 9 5
+click 10 9 5
+click 28 9 5
+click 8 9 5
+click 32 9 5
+click -999 10 5
+click 36 0 1
+click 40 5 2 40=stone*28 41=-
+click 43 1 4 43=- drop=carved_pumpkin*62
+click -999 8 5
+click 30 9 5
+click 23 9 5
+click 19 9 5
+click 9 9 5
+click -999 10 5
+click 28 0 0
+click 37 0 1 37=- 45=shield*1
+click 38 0 1
+click 18 1 0
+click 13 40 2 13=shield*1 45=-
+click 41 1 1
+click 37 2 3
+click 25 0 6
+click -999 0 1
+click 45 0 1
+click 45 0 0
+click -999 0 5
+click 12 1 5
+click 31 1 5
+click 21 1 5
+click 31 1 5
+click 42 1 5
+start creative 3 3=dirt*3 5=carved_pumpkin*1 9=stone*1 10=iron_boots*1 12=stone*47 14=iron_sword*1 15=dirt*1 17=ender_pearl*13 18=iron_helmet*1 24=iron_helmet*1 27=shield*1/3 32=dirt*38 36=stone*1 39=ender_pearl*9 40=dirt*1 42=iron_helmet*1/3 43=iron_boots*1 45=ender_pearl*1
+click 4 1 1
+click 38 1 0
+click 10 1 0 10=- cursor=iron_boots*1
+click 7 7 2
+click 20 5 2
+click 43 0 0
+click 42 0 0 42=iron_boots*1 cursor=iron_helmet*1/3
+click 42 0 0 42=iron_helmet*1/3 cursor=iron_boots*1
+click 2 1 4
+click 36 40 2 36=ender_pearl*1 45=stone*1
+click 28 1 4
+click 39 1 0 39=iron_boots*1 cursor=ender_pearl*9
+click 38 1 0 38=ender_pearl*1 cursor=ender_pearl*8
+click 14 1 0 14=ender_pearl*8 cursor=iron_sword*1
+click 41 0 1
+click -999 1 0 cursor=- drop=iron_sword*1
+click 36 1 1 14=ender_pearl*9 36=-
+click 43 0 2 36=iron_boots*1 43=-
+click 8 1 0
+click 37 7 2
+click 1 1 0
+click 39 2 3 cursor=iron_boots*1
+click -999 0 5
+click 42 1 5
+click 1 1 5
+click 9 1 5
+click -999 2 5 1=iron_boots*1 cursor=-
+click 37 8 2
+click 44 0 1
+click 40 1 0 40=- cursor=dirt*1
+click 28 0 6 3=- 15=- 32=- cursor=dirt*43
+click 2 0 0 2=dirt*43 cursor=-
+click 3 0 0
+click 4 8 2
+click 4 1 0
+click 7 1 0
+click 42 0 0 42=- cursor=iron_helmet*1/3
+click -999 0 5
+click 8 1 5
+click 31 1 5
+start survival 4 1=ender_pearl*6 2=ender_pearl*3 13=iron_sword*1 14=carved_pumpkin*1 16=carved_pumpkin*15 17=carved_pumpkin*20 29=ender_pearl*1 30=ender_pearl*4 42=iron_sword*1
+click -999 4 5
+click 3 5 5
+click 27 5 5
+click 18 5 5
+click 21 5 5
+click -999 6 5
+click 38 1 1
+click 43 2 3
+click 29 1 4 29=- drop=ender_pearl*1
+click 43 1 1
+click 41 8 2
+click 38 0 0
+click 36 4 2
+click 44 1 0
+click -999 0 0
+click 6 0 6
+click 36 0 0
+click 41 1 6
+click -999 4 5
+click 30 5 5
+click 31 5 5
+click 2 5 5
+click -999 6 5
+click 44 1 0
+click 37 2 3
+click 43 1 0
+click 43 1 0
+click 3 1 1
+click 44 1 4
+click 41 1 1
+click 41 0 1
+click 8 0 6
+click -999 0 0
+click 13 1 2 13=- 37=iron_sword*1
+click -999 4 5
+click 20 5 5
+click 45 5 5
+click 24 5 5
+click 30 5 5
+click -999 6 5
+start survival 5 26=stone*1 29=iron_boots*1 39=dirt*51
+click -999 4 5
+click 3 5 5
+click 29 5 5
+click 32 5 5
+click 9 5 5
+click 8 5 5
+click 24 1 0
+click 44 1 1
+click 29 1 0 29=- cursor=iron_boots*1
+click -999 8 5
+click 42 9 5
+click 34 9 5
+click 39 9 5
+click -999 10 5
+click -999 0 1 cursor=- drop=iron_boots*1
+click -999 8 5
+click 41 9 5
+click 17 9 5
+click -999 10 5
+click 37 0 4
+click 39 0 0 39=- cursor=dirt*51
+click 1 2 3
+click 28 0 1
+click 21 1 0 21=dirt*1 cursor=dirt*50
+click 23 1 0 23=dirt*1 cursor=dirt*49
+click 39 1 0 39=dirt*1 cursor=dirt*48
+click 30 0 1
+click 44 1 1
+click 44 0 0 44=dirt*48 cursor=-
+click 9 0 6
+click 7 2 2
+click 8 7 2
+click -999 0 0
+click 44 0 0 44=- cursor=dirt*48
+click 29 0 0 29=dirt*48 cursor=-
+click 36 2 3
+click 32 2 3
+click 42 1 2
+click 39 1 0 39=- cursor=dirt*1
+click -999 0 1 cursor=- drop=dirt*1
+start survival 6 1=stone*13 13=dirt*34 15=shield*1/2 16=dirt*33 19=stone*1 22=stone*1 23=iron_sword*1/2 26=dirt*29 28=iron_sword*1 31=stone*42 33=iron_sword*1 34=shield*1 36=iron_helmet*1 39=stone*51 42=iron_helmet*1 44=dirt*12
+click 6 2 2
+click 25 1 0
+click -999 4 5
+click 9 5 5
+click 40 5 5
+click 35 5 5
+click 41 5 5
+click -999 6 5
+click 38 1 0
+click -999 8 5
+click 17 9 5
+click 25 9 5
+click 6 9 5
+click -999 10 5
+click 15 1 1 15=- 45=shield*1/2
+click 40 1 4
+click -999 8 5
+click 15 9 5
+click 25 9 5
+click 39 9 5
+click -999 10 5
+click -999 0 6
+click 3 1 0
+click -999 4 5
+click 12 5 5
+click 27 5 5
+click 15 5 5
+click -999 6 5
+click 41 0 0
+click 3 2 3
+click 36 1 1 5=iron_helmet*1 36=-
+click 40 0 2
+click 33 1 0 33=- cursor=iron_sword*1
+click 44 2 2 38=dirt*12 44=-
+click 23 1 0 23=iron_sword*1 cursor=iron_sword*1/2
+click 15 1 0 15=iron_sword*1/2 cursor=-
+click 37 0 0
+click 43 0 0
+click 42 0 1 9=iron_helmet*1 42=-
+click -999 4 5
+start creative 7 1=shield*1/3 9=dirt*1 10=stone*46 12=dirt*41 13=carved_pumpkin*34 15=ender_pearl*2 21=ender_pearl*1 22=ender_pearl*1 23=iron_helmet*1/1 25=iron_boots*1/2 31=carved_pumpkin*1 32=stone*1 38=ender_pearl*13 45=stone*1
+click 41 0 1
+click 37 40 2 37=stone*1 45=-
+click 14 1 1
+click 43 1 0
+click 9 1 0 9=- cursor=dirt*1
+click -999 0 5
+click 16 1 5
+click 24 1 5
+click 35 1 5
+click 39 1 5
+click -999 2 5 16=dirt*1 cursor=-
+click 40 0 0
+click 18 0 4
+click 35 5 2
+click -999 0 5
+click 3 1 5
+click 1 1 5
+click 20 1 5
+click -999 2 5
+click 44 8 2
+click 8 0 4
+click 36 1 0
+click -999 8 5
+click 10 9 5
+click 14 9 5
+click 23 9 5
+click 44 9 5
+click -999 10 5
+click 39 2 3
+click 26 1 0
+click 21 0 0 21=- cursor=ender_pearl*1
+click 20 1 0 20=ender_pearl*1 cursor=-
+click 29 0 0
+click -999 0 5
+click 13 1 5
+click 10 1 5
+click -999 2 5
+click 37 1 0 37=- cursor=stone*1
+click 41 1 0 41=stone*1 cursor=-
+click -999 0 0
+start survival 8 2=stone*1 4=stone*35 10=stone*60 11=ender_pearl*1 14=shield*1 15=dirt*43 16=shield*1 18=iron_boots*1 19=shield*1 22=ender_pearl*12 23=dirt*40 26=iron_boots*1 27=iron_helmet*1 29=stone*44 31=stone*1 33=dirt*6 34=dirt*51 35=stone*1 37=shield*1 38=dirt*1 39=stone*55 42=stone*1 43=dirt*1 44=iron_sword*1
+click 13 1 0
+click 44 0 0 44=- cursor=iron_sword*1
+click 38 0 1 15=dirt*44 38=-
+click 28 0 0 28=iron_sword*1 cursor=-
+click -999 4 5
+click 33 5 5
+click 6 5 5
+click 14 5 5
+click 37 5 5
+click -999 6 5
+click 8 1 4
+click 43 3 2 39=dirt*1 43=stone*55
+click 38 0 6
+click 41 1 1
+click 45 40 2
+click 38 1 0
+click 4 0 0 4=- cursor=stone*35
+click 6 2 3
+click -999 4 5
+click 20 5 5
+click 13 5 5
+click -999 6 5 13=stone*1 20=stone*1 cursor=stone*33
+click 6 0 4
+click 33 2 3
+click 1 1 4
+click 13 1 2 13=shield*1 37=stone*1
+click 38 0 1
+click 35 1 0 35=stone*2 cursor=stone*32
+click 44 0 1
+click 34 0 1 34=- 39=dirt*52
+click 36 6 2 36=stone*1 42=-
+click 6 0 1
+click -999 1 6
+click 41 2 2
+click 1 2 3
+click 5 2 3
+click 4 0 0 4=stone*32 cursor=-
+click 43 1 0 43=stone*27 cursor=stone*28
+click 32 0 0 32=stone*28 cursor=-
+click 42 2 3
+start survival 0 10=iron_sword*1 16=stone*62 20=dirt*36 23=stone*52 31=stone*39 32=iron_boots*1 34=stone*20 35=iron_helmet*1/2 42=shield*1/1 45=ender_pearl*13
+click 0 0 2
+click 19 1 1
+click 4 1 2
+click 21 1 0
+click 4 0 0
+click 41 0 0
+click 37 1 4
+click 40 1 0
+click 2 0 0
+click 37 1 0
+click 40 1 1
+click -999 0 5
+click 33 1 5
+click 1 1 5
+click 34 1 5
+click 6 1 5
+click 21 1 5
+click -999 2 5
+click 41 0 1
+click 5 1 0
+click 28 1 6
+click 11 1 1
+click 40 1 0
+click -999 1 1
+click 37 0 2
+click 40 0 4
+click 39 1 0
+click 4 1 0
+click 23 0 1 23=- 36=stone*52
+click -999 0 5
+click -999 2 5
+click -999 4 5
+click 37 5 5
+click 31 5 5
+click -999 0 5
+click 13 1 5
+click 27 1 5
+click 13 1 5
+click -999 2 5
+click -999 8 5
+start survival 1 23=carved_pumpkin*1 24=stone*60 34=dirt*1 37=iron_helmet*1 40=ender_pearl*16
+click 19 0 4
+click -999 0 5
+click 41 1 5
+click 18 1 5
+click 19 1 5
+click -999 2 5
+click 36 0 0
+click 22 1 1
+click -999 4 5
+click 29 5 5
+click 35 5 5
+click 28 5 5
+click 16 5 5
+click -999 6 5
+click 4 1 0
+click 40 0 4 40=ender_pearl*15 drop=ender_pearl*1
+click 23 0 1 5=carved_pumpkin*1 23=-
+click 37 0 1 9=iron_helmet*1 37=-
+click -999 0 5
+click 18 1 5
+click 37 1 5
+click 33 1 5
+click 43 1 5
+click 21 1 5
+click -999 2 5
+click 36 0 1
+click 43 0 1
+click 43 0 1
+click 8 1 0
+click -999 4 5
+click 41 5 5
+click -999 6 5
+click 6 1 1
+click 2 1 0
+click 6 1 0
+click -999 8 5
+click 27 9 5
+click 28 9 5
+click -999 10 5
+click 17 1 0
+start creative 2 1=stone*1 4=ender_pearl*1 9=dirt*1 10=stone*1 11=shield*1 13=stone*40 14=carved_pumpkin*2 17=dirt*1 18=stone*52 19=dirt*6 20=iron_helmet*1 22=ender_pearl*12 23=stone*1 24=iron_helmet*1/3 25=shield*1/1 26=ender_pearl*12 27=dirt*1 29=carved_pumpkin*15 31=carved_pumpkin*36 32=dirt*33 34=iron_helmet*1/1 35=carved_pumpkin*20 36=carved_pumpkin*1 37=dirt*1 41=iron_boots*1/2 42=iron_boots*1 43=iron_boots*1/2 44=iron_boots*1
+click 4 4 2 4=- 40=ender_pearl*1
+click 6 0 0
+click 42 0 0 42=- cursor=iron_boots*1
+click 42 1 0 42=iron_boots*1 cursor=-
+click 30 7 2 30=iron_boots*1/2 43=-
+click 43 0 2 36=- 43=carved_pumpkin*1
+click -999 4 5
+click 20 5 5
+click 25 5 5
+click 23 5 5
+click 43 5 5
+click 38 5 5
+click -999 6 5
+click 8 1 0
+click -999 0 5
+click 24 1 5
+click 25 1 5
+click 21 1 5
+click 20 1 5
+click -999 2 5
+click 5 0 0
+click 45 0 0
+click 41 40 2 41=- 45=iron_boots*1/2
+click 29 0 6
+click -999 1 0
+click 20 3 2 20=- 39=iron_helmet*1
+click 2 3 2 2=iron_helmet*1 39=-
+click 6 0 0
+click -999 8 5
+click 8 9 5
+click 43 9 5
+click 23 9 5
+click 11 9 5
+click 16 9 5
+click -999 10 5
+click 22 1 0 22=ender_pearl*6 cursor=ender_pearl*6
+click 41 0 0 41=ender_pearl*6 cursor=-
+click 10 8 2 10=iron_boots*1 44=stone*1
+click -999 8 5
+click 38 5 2 38=ender_pearl*6 41=-
+start survival 3 2=iron_boots*1 9=shield*1 12=ender_pearl*1 13=carved_pumpkin*5 14=carved_pumpkin*52 15=dirt*2 16=ender_pearl*1 19=ender_pearl*12 20=ender_pearl*14 21=ender_pearl*8 22=iron_helmet*1/1 23=ender_pearl*7 26=dirt*20 28=stone*50 29=iron_sword*1/3 33=stone*39 35=iron_helmet*1/1 36=stone*1 39=ender_pearl*1 40=iron_helmet*1 43=iron_sword*1 44=iron_helmet*1
+click 44 8 2
+click -999 4 5
+click 44 5 5
+click 13 5 5
+click 22 5 5
+click 16 5 5
+click -999 6 5
+click 37 1 1
+click 39 0 0 39=- cursor=ender_pearl*1
+click 23 1 0 23=ender_pearl*8 cursor=-
+click 37 0 0
+click 31 6 2
+click 11 1 0
+click 25 2 3
+click -999 0 1
+click 41 0 0
+click 3 4 2 3=iron_helmet*1 40=-
+click 25 1 1
+click 38 0 6
+click -999 0 1
+click -999 4 5
+click 31 5 5
+click 11 5 5
+click 19 5 5
+click 27 5 5
+click 7 5 5
+click -999 6 5
+click -999 0 5
+click 32 1 5
+click -999 2 5
+click 9 0 0 9=- cursor=shield*1
+click 43 0 0 43=shield*1 cursor=iron_sword*1
+click 42 0 2 36=- 42=stone*1
+click 42 0 0 42=iron_sword*1 cursor=stone*1
+click 8 0 1
+click 41 1 0 41=stone*1 cursor=-
+click 5 1 1
+click 38 1 6
+click 18 0 1
+click 13 0 1 5=carved_pumpkin*1 13=- 36=carved_pumpkin*4
+start survival 4 12=iron_boots*1 15=stone*1 23=iron_boots*1 24=shield*1 25=dirt*1 32=dirt*42 44=stone*14
+click 27 2 3
+click 27 8 2 27=stone*14 44=-
+click 37 2 3
+click 30 4 2
+click 37 0 0
+click 37 0 6
+click 5 0 0
+click 0 1 0
+click 37 0 0
+click 42 2 2
+click 6 0 1
+click 37 2 3
+click 37 0 0
+click 43 1 0
+click 0 40 2
+click -999 8 5
+click 9 9 5
+click 11 9 5
+click 45 9 5
+click 2 9 5
+click -999 10 5
+click 32 1 1 32=- 36=dirt*42
+click 44 0 4
+click 37 2 3
+click 7 0 4
+click 25 1 1 25=- 36=dirt*43
+click 40 2 3
+click 30 40 2
+click 26 0 1
+click 41 0 0
+click 11 1 1
+click -999 4 5
+click 20 5 5
+click 28 5 5
+click 10 5 5
+click -999 6 5
+click 42 1 6
+click 34 0 0
+click -999 2 3
+click 6 2 3
+start survival 5 4=stone*9 12=iron_sword*1/2 20=iron_helmet*1/2 21=dirt*1 22=iron_helmet*1/3 25=carved_pumpkin*16 26=shield*1 28=ender_pearl*1 30=iron_boots*1/3 31=dirt*1 34=shield*1 36=iron_helmet*1 37=stone*1 40=ender_pearl*1 43=iron_sword*1/3
+click 44 0 1
+click -999 8 5
+click -999 10 5
+click 43 1 1 9=iron_sword*1/3 43=-
+click 10 1 0
+click 40 0 1 28=ender_pearl*2 40=-
+click 16 1 1
+click 15 0 0
+click 36 1 6
+click 2 1 4
+click 27 1 0
+click -999 0 5
+click 28 1 5
+click 6 1 5
+click 12 1 5
+click 4 1 5
+click -999 2 5
+click -999 0 1
+click 9 0 6
+click 44 0 0
+click 15 1 1
+click 43 1 4
+click 42 1 0
+click 7 1 0
+click 12 0 6
+click 7 1 0
+click 37 1 6
+click 42 1 1
+click -999 4 5
+click 45 5 5
+click 32 5 5
+click 38 5 5
+click 39 5 5
+click -999 6 5
+click 19 1 1
+click 36 0 0 36=- cursor=iron_helmet*1
+click 34 1 0 34=iron_helmet*1 cursor=shield*1
+click 17 0 0 17=shield*1 cursor=-
+click 35 1 0
+click 1 0 0
+start creative 6 3=iron_sword*1/3 4=dirt*48 10=carved_pumpkin*1 12=ender_pearl*11 14=ender_pearl*2 15=iron_boots*1 16=ender_pearl*6 17=ender_pearl*1 20=dirt*46 21=iron_sword*1/3 23=stone*1 24=stone*46 25=shield*1 26=iron_helmet*1/3 32=dirt*35 33=ender_pearl*3 37=ender_pearl*8 39=dirt*24 40=iron_helmet*1 41=iron_helmet*1 42=stone*25 43=dirt*41 44=iron_boots*1
+click 3 0 0 3=- cursor=iron_sword*1/3
+click 39 1 1 20=dirt*64 32=dirt*41 39=-
+click -999 8 5
+click 20 9 5
+click 38 9 5
+click 10 9 5
+click 21 9 5
+click 4 9 5
+click -999 10 5 38=iron_sword*1/3 cursor=-
+click 37 0 4 37=ender_pearl*7 drop=ender_pearl*1
+click 2 3 2
+click 38 1 0 38=- cursor=iron_sword*1/3
+click 30 3 2
+click 8 0 1
+click 40 7 2 40=dirt*41 43=iron_helmet*1
+click 37 1 0 37=iron_sword*1/3 cursor=ender_pearl*7
+click 15 1 0 15=ender_pearl*7 cursor=iron_boots*1
+click 38 0 4
+click 2 0 0 2=iron_boots*1 cursor=-
+click 9 0 1
+click 37 0 0 37=- cursor=iron_sword*1/3
+click 5 0 0
+click 41 0 0 41=iron_sword*1/3 cursor=iron_helmet*1
+click 40 4 2
+click 5 0 0 5=iron_helmet*1 cursor=-
+click 45 0 6
+click 12 0 0 12=- cursor=ender_pearl*11
+click 45 1 0 45=ender_pearl*1 cursor=ender_pearl*10
+click 43 0 0 43=ender_pearl*10 cursor=iron_helmet*1
+click 27 1 0 27=iron_helmet*1 cursor=-
+click 27 0 0 27=- cursor=iron_helmet*1
+click 39 1 4
+click 18 8 2 18=iron_boots*1 44=-
+click -999 4 5
+click 37 5 5
+click 2 5 5
+click -999 6 5 37=iron_helmet*1 cursor=-
+click 42 3 2 39=stone*25 42=-
+click 44 8 2
+click 40 2 3 cursor=dirt*64
+start survival 7 4=stone*1 9=dirt*39 11=iron_sword*1/2 12=ender_pearl*1 13=iron_boots*1 14=dirt*59 15=stone*50 16=carved_pumpkin*48 18=iron_helmet*1 20=iron_sword*1/3 22=ender_pearl*12 23=dirt*1 24=ender_pearl*1 25=ender_pearl*7 26=ender_pearl*10 27=stone*12 28=shield*1/3 29=stone*7 31=iron_helmet*1 33=iron_helmet*1 34=dirt*1 36=shield*1/2 38=stone*1 39=dirt*44 43=ender_pearl*8 44=iron_sword*1/1 45=dirt*45
+click 0 0 0
+click 38 0 0 38=- cursor=stone*1
+click -999 0 5
+click 5 1 5
+click 0 1 5
+click 3 1 5
+click 10 1 5
+click -999 2 5 3=stone*1 cursor=-
+click 43 1 0 43=ender_pearl*4 cursor=ender_pearl*4
+click 42 0 1
+click 41 1 0 41=ender_pearl*1 cursor=ender_pearl*3
+click 40 2 3
+click 8 0 0
+click -999 0 6
+click 42 0 2 36=- 42=shield*1/2
+click 42 0 0 42=ender_pearl*3 cursor=shield*1/2
+click -999 0 5
+click 12 1 5
+click 27 1 5
+click 38 1 5
+click 14 1 5
+click 2 1 5
+click -999 2 5 38=shield*1/2 cursor=-
+click 41 0 0 41=- cursor=ender_pearl*1
+click 19 1 1
+click 5 0 1
+click 7 0 2
+click 45 2 3
+click -999 0 5
+click -999 2 5
+click 41 0 4
+click -999 1 6
+click 33 0 6
+click 6 0 1
+click 45 0 0 45=ender_pearl*1 cursor=dirt*45
+click 36 0 1
+click -999 0 6
+click 20 0 0 20=dirt*45 cursor=iron_sword*1/3
+click -999 4 5
+click -999 6 5
+start survival 8 1=dirt*1 3=dirt*64 9=iron_boots*1 12=shield*1 13=ender_pearl*1 15=iron_sword*1 16=dirt*52 17=ender_pearl*1 18=iron_sword*1 19=dirt*1 22=shield*1/3 25=ender_pearl*1 27=carved_pumpkin*28 32=stone*36 35=stone*42 36=carved_pumpkin*46 37=ender_pearl*1 38=iron_sword*1/1 40=dirt*18 42=shield*1 43=ender_pearl*11
+click -999 0 0
+click 3 0 0 3=- cursor=dirt*64
+click 25 0 1 25=- 37=ender_pearl*2
+click -999 8 5
+click 11 9 5
+click 20 9 5
+click -999 10 5
+click 43 0 1 13=ender_pearl*12 43=-
+click 36 0 0 36=dirt*64 cursor=carved_pumpkin*46
+click 34 1 0 34=carved_pumpkin*1 cursor=carved_pumpkin*45
+click 39 0 0 39=carved_pumpkin*45 cursor=-
+click 43 1 6
+click 26 1 0
+click 27 3 2 27=carved_pumpkin*45 39=carved_pumpkin*28
+click -999 0 0
+click 5 40 2
+click 40 1 6
+click 8 2 3
+click 0 40 2
+click 0 4 2
+click -999 0 5
+click 42 1 5
+click 45 1 5
+click 41 1 5
+click -999 2 5
+click 16 0 0 16=- cursor=dirt*52
+click -999 4 5
+click 24 5 5
+click 17 5 5
+click 37 5 5
+click 22 5 5
+click -999 6 5 24=dirt*1 cursor=dirt*51
+click 29 0 1
+click -999 0 0 cursor=- drop=dirt*51
+click 8 1 0
+click -999 0 5
+click 9 1 5
+click -999 2 5
+click 32 1 0 32=stone*18 cursor=stone*18
+click 19 0 1 19=- 40=dirt*19
+start survival 0 23=stone*23 36=ender_pearl*13 39=iron_helmet*1 44=dirt*1
+click 41 4 2
+click 2 1 0
+click 42 0 1
+click -999 8 5
+click 10 9 5
+click 23 9 5
+click 8 9 5
+click 6 9 5
+click -999 10 5
+click -999 1 0
+click 42 0 4
+click 41 8 2 41=dirt*1 44=-
+click 0 1 1
+click 18 0 1
+click 37 1 0
+click 3 2 3
+click 15 1 0
+click 37 1 0
+click -999 0 1
+click 41 3 2 39=dirt*1 41=iron_helmet*1
+click -999 4 5
+click 6 5 5
+click 19 5 5
+click 21 5 5
+click 6 5 5
+click -999 6 5
+click 38 0 1
+click 43 0 1
+click 44 1 4
+click 36 0 0 36=- cursor=ender_pearl*13
+click 31 0 4
+click -999 8 5
+click 40 9 5
+click -999 10 5
+click 38 0 4
+click -999 0 5
+click 20 1 5
+click 39 1 5
+click -999 2 5 20=ender_pearl*13 cursor=-
+click -999 0 5
+start creative 1 1=shield*1 3=carved_pumpkin*1 4=ender_pearl*1 10=shield*1 11=ender_pearl*1 12=stone*1 13=carved_pumpkin*6 14=shield*1/3 17=iron_helmet*1 18=dirt*8 19=stone*1 20=shield*1 22=ender_pearl*16 23=stone*1 24=stone*16 26=stone*45 27=dirt*16 28=carved_pumpkin*1 29=stone*1 31=stone*51 32=dirt*1 33=iron_helmet*1 34=stone*52 35=dirt*15 36=carved_pumpkin*1 38=iron_sword*1/2 39=carved_pumpkin*52 40=ender_pearl*1 41=stone*1 42=iron_boots*1 43=stone*43 44=iron_sword*1/3
+click 28 0 0 28=- cursor=carved_pumpkin*1
+click 28 1 0 28=carved_pumpkin*1 cursor=-
+click 2 3 2 2=carved_pumpkin*52 39=-
+click 30 0 0
+click 0 3 2
+click 43 1 6
+click 13 1 0 13=carved_pumpkin*3 cursor=carved_pumpkin*3
+click 45 0 0 45=carved_pumpkin*3 cursor=-
+click -999 4 5
+click 30 5 5
+click 14 5 5
+click 23 5 5
+click 10 5 5
+click -999 6 5
+click 40 1 2 37=ender_pearl*1 40=-
+click -999 4 5
+click 33 5 5
+click 9 5 5
+click 11 5 5
+click -999 6 5
+click 33 0 0 33=- cursor=iron_helmet*1
+click 33 0 1
+click 1 0 0 1=iron_helmet*1 cursor=shield*1
+click 43 1 0 43=shield*1 cursor=stone*43
+click 31 1 1 31=- 41=stone*52
+click 20 0 1 20=- 39=shield*1
+click -999 0 5
+click 39 1 5
+click -999 2 5
+click 28 0 0 28=stone*43 cursor=carved_pumpkin*1
+click 5 40 2 5=carved_pumpkin*1 45=carved_pumpkin*2
+click 43 1 6
+click 44 1 1 9=iron_sword*1/3 44=-
+click 8 1 0
+click 43 0 1 15=shield*1 43=-
+click -999 4 5
+click 18 5 5
+click 28 5 5
+click -999 6 5
+click 6 6 2
+start survival 2 4=dirt*45 9=shield*1 11=stone*1 12=stone*23 16=iron_helmet*1 17=iron_sword*1/1 18=iron_helmet*1 20=ender_pearl*1 21=ender_pearl*6 22=shield*1 23=stone*48 24=stone*46 25=stone*25 26=iron_sword*1 27=iron_helmet*1 30=stone*1 33=stone*37 35=stone*1 37=dirt*61 38=shield*1 40=dirt*56 41=ender_pearl*1 42=dirt*46
+click 29 0 2
+click 42 0 4 42=dirt*45 drop=dirt*1
+click 37 1 0 37=dirt*30 cursor=dirt*31
+click 14 0 1
+click 20 0 1 20=- 41=ender_pearl*2
+click 5 0 0
+click 5 1 2
+click 0 8 2
+click 45 1 0 45=dirt*1 cursor=dirt*30
+click 7 0 0
+click 40 1 1 10=dirt*56 40=-
+click 0 1 6 42=dirt*12 45=- cursor=dirt*64
+click 28 5 2 28=ender_pearl*2 41=-
+click -999 0 5
+click 10 1 5
+click 21 1 5
+click 13 1 5
+click 8 1 5
+click -999 2 5 10=dirt*64 13=dirt*32 cursor=dirt*24
+click 37 1 4
+click 5 1 0
+click 24 1 0 24=dirt*24 cursor=stone*46
+click 33 1 1 33=- 36=stone*37
+click 19 0 0 19=stone*46 cursor=-
+click 40 2 2 38=- 40=shield*1
+click 41 1 0
+click -999 1 0
+click 39 1 4
+click 37 0 0 37=- cursor=dirt*30
+click 31 40 2
+click 19 0 0 19=dirt*30 cursor=stone*46
+click 38 0 0 38=stone*46 cursor=-
+click 0 7 2
+click 15 0 1
+click -999 1 1
+click -999 8 5
+click 5 9 5
+click 43 9 5
+click 15 9 5
+click -999 10 5
+start survival 3 2=carved_pumpkin*15 10=ender_pearl*10 12=ender_pearl*1 18=iron_boots*1 22=stone*1 23=ender_pearl*1 24=dirt*53 26=carved_pumpkin*48 32=ender_pearl*4 37=dirt*62 38=shield*1/3 40=dirt*48 41=stone*7
+click 37 1 1 9=dirt*51 24=dirt*64 37=-
+click 12 1 0 12=- cursor=ender_pearl*1
+click -999 4 5
+click 36 0 1
+click 17 2 3
+click 24 1 4
+click 18 1 0 18=ender_pearl*1 cursor=iron_boots*1
+click 25 1 1
+click 38 0 1 38=- 45=shield*1/3
+click 8 0 1
+click -999 8 5
+click 21 9 5
+click 13 9 5
+click -999 10 5
+click 3 40 2 3=shield*1/3 45=-
+click 36 1 1
+click 35 1 1
+click 1 0 0 1=iron_boots*1 cursor=-
+click 42 0 1
+click 45 0 0
+click 2 2 3
+click 4 0 0
+click 2 0 1 2=- 26=carved_pumpkin*63
+click 42 6 2
+click 38 1 0
+click 8 0 0
+click 38 6 2
+click -999 0 5
+click -999 2 5
+click 15 40 2
+click 26 4 2 26=dirt*48 40=carved_pumpkin*63
+click -999 0 5
+click 25 1 5
+click 36 1 5
+click 15 1 5
+click -999 2 5
+click 33 1 0
+click 15 1 0
+click 0 0 1
+click -999 4 5
+start survival 4 1=iron_helmet*1 13=carved_pumpkin*15 21=ender_pearl*5 38=stone*29 43=stone*44
+click 41 0 0
+click 14 0 1
+click 38 1 6
+click -999 0 5
+click 4 1 5
+click 43 1 5
+click 44 1 5
+click 35 1 5
+click -999 2 5
+click 38 1 0 38=stone*14 cursor=stone*15
+click 39 2 2 38=- 39=stone*14
+click 37 1 0 37=stone*1 cursor=stone*14
+click 3 0 4
+click 41 1 1
+click 8 1 0
+click -999 4 5
+click 40 5 5
+click 11 5 5
+click 12 5 5
+click -999 6 5 11=stone*1 12=stone*1 40=stone*1 cursor=stone*11
+click -999 0 5
+click -999 2 5
+click 36 0 1
+click 30 0 0 30=stone*11 cursor=-
+click 5 0 1
+click 40 8 2 40=- 44=stone*1
+click 8 1 1
+click 40 4 2
+click 0 1 1
+click -999 0 5
+click 9 1 5
+click 33 1 5
+click 38 1 5
+click 7 1 5
+click 30 1 5
+click -999 2 5
+click 10 7 2 10=stone*44 43=-
+click 37 1 0 37=- cursor=stone*1
+click 2 0 1
+click 22 0 0 22=stone*1 cursor=-
+start creative 5 1=ender_pearl*16 2=iron_boots*1/3 3=dirt*5 13=iron_helmet*1 14=stone*41 18=dirt*10 19=ender_pearl*16 20=ender_pearl*2 25=carved_pumpkin*54 27=dirt*42 28=dirt*53 29=iron_boots*1 30=carved_pumpkin*10 40=shield*1
+click 36 0 1
+click 6 1 0
+click -999 8 5
+click 40 9 5
+click 37 9 5
+click 41 9 5
+click 27 9 5
+click 19 9 5
+click -999 10 5
+click 42 1 0
+click -999 0 5
+click 0 1 5
+click 17 1 5
+click 42 1 5
+click 34 2 3
+click 37 2 3
+click 43 0 0
+click 44 1 1
+click 37 3 2
+click 26 1 2
+click -999 8 5
+click 9 9 5
+click 40 9 5
+click 43 9 5
+click 13 9 5
+click 14 9 5
+click -999 10 5
+click 10 0 0
+click 35 40 2
+click 44 2 2
+click 42 0 0
+click 45 0 0
+click 43 1 0
+click 41 1 0
+click 32 0 0
+click 0 40 2
+click 41 1 4
+click 3 0 1 3=- 18=dirt*15
+click 34 0 1
+click 6 1 1
+start survival 6 2=dirt*1 9=ender_pearl*12 10=stone*1 11=iron_helmet*1/1 12=iron_helmet*1 13=iron_boots*1 14=stone*1 15=iron_boots*1 17=stone*52 18=carved_pumpkin*16 20=iron_boots*1/2 21=shield*1 22=carved_pumpkin*1 23=shield*1 24=iron_boots*1/1 25=stone*1 27=stone*1 28=ender_pearl*13 29=dirt*46 30=ender_pearl*1 33=iron_sword*1 34=iron_helmet*1 35=stone*42 36=iron_boots*1 37=ender_pearl*1 38=dirt*15 39=ender_pearl*6 40=iron_boots*1/1 41=stone*13 43=ender_pearl*1 44=ender_pearl*1 45=stone*35
+click 42 1 0
+click 25 6 2 25=- 42=stone*1
+click 7 8 2
+click 40 1 0 40=- cursor=iron_boots*1/1
+click 34 0 0 34=iron_boots*1/1 cursor=iron_helmet*1
+click 37 1 1 9=ender_pearl*13 37=-
+click 5 0 1
+click -999 8 5
+click 16 9 5
+click 7 9 5
+click -999 10 5
+click -999 8 5
+click 1 9 5
+click 2 9 5
+click -999 10 5
+click -999 0 0 cursor=- drop=iron_helmet*1
+click 38 1 0 38=dirt*7 cursor=dirt*8
+click 42 1 1 10=stone*2 42=-
+click 16 0 0 16=dirt*8 cursor=-
+click 0 6 2
+click 20 1 0 20=- cursor=iron_boots*1/2
+click -999 0 5
+click 5 1 4
+click 2 1 6
+click 32 0 1
+click -999 0 5
+click 25 1 5
+click 36 1 5
+click 2 1 5
+click 45 1 5
+click -999 2 5 25=iron_boots*1/2 cursor=-
+click 6 0 0
+click -999 2 3
+click -999 1 4
+click 37 1 0
+click 34 1 0 34=- cursor=iron_boots*1/1
+click 38 1 1 16=dirt*15 38=-
+click 13 1 0 13=iron_boots*1/1 cursor=iron_boots*1
+click 37 1 0 37=iron_boots*1 cursor=-
+click 6 0 0
+start survival 7 9=iron_boots*1 12=iron_sword*1/1 13=shield*1 14=iron_boots*1 15=stone*1 19=iron_boots*1 20=iron_helmet*1 21=ender_pearl*4 22=iron_sword*1/1 30=stone*1 31=iron_boots*1 33=carved_pumpkin*35 42=dirt*44 43=stone*1 44=iron_sword*1
+click -999 0 5
+click 7 1 5
+click 12 1 5
+click -999 2 5
+click 43 7 2
+click -999 1 1
+click 5 1 1
+click 13 40 2 13=- 45=shield*1
+click -999 4 5
+click 25 5 5
+click 40 5 5
+click 23 5 5
+click 14 5 5
+click 10 5 5
+click -999 0 5
+click 20 1 5
+click 21 1 5
+click 10 1 5
+click 8 1 5
+click -999 2 5
+click 44 0 1 10=iron_sword*1 44=-
+click 36 1 1
+click 2 0 0
+click 39 0 1
+click 3 1 1
+click 39 0 1
+click 5 8 2
+click 6 7 2
+click 3 0 0
+click 37 1 0
+click 41 1 1
+click 42 6 2
+click 8 1 1
+click 43 0 0 43=- cursor=stone*1
+click -999 0 0 cursor=- drop=stone*1
+click 39 1 1
+click 7 5 2
+click 42 1 1 11=dirt*44 42=-
+click 37 0 2
+click 31 1 0 31=- cursor=iron_boots*1
+start survival 8 1=iron_boots*1 2=ender_pearl*1 3=stone*7 4=dirt*39 9=carved_pumpkin*54 10=iron_helmet*1 11=ender_pearl*1 12=shield*1 13=iron_boots*1 14=ender_pearl*1 15=stone*20 16=ender_pearl*15 17=stone*28 21=iron_boots*1/1 22=stone*39 23=iron_sword*1/2 24=iron_boots*1 25=dirt*19 26=stone*40 27=dirt*1 28=shield*1 29=stone*1 30=iron_helmet*1 31=stone*1 32=iron_helmet*1 34=ender_pearl*15 35=dirt*17 36=stone*18 37=iron_helmet*1/1 38=carved_pumpkin*1 39=shield*1/1 40=stone*1 41=iron_helmet*1/3 42=dirt*1 44=iron_boots*1 45=iron_helmet*1
+click -999 0 5
+click 25 1 5
+click 13 1 5
+click -999 2 5
+click 43 1 1
+click -999 8 5
+click 9 9 5
+click 14 9 5
+click 42 9 5
+click 0 9 5
+click -999 10 5
+click 1 8 2
+click 44 1 0 44=- cursor=iron_boots*1
+click 43 0 1
+click 44 0 2 36=- 44=stone*18
+click 37 1 0 37=iron_boots*1 cursor=iron_helmet*1/1
+click 23 8 2 23=stone*18 44=iron_sword*1/2
+click 16 1 1 16=- 36=ender_pearl*15
+click 40 1 0 40=iron_helmet*1/1 cursor=stone*1
+click 17 1 0 17=stone*29 cursor=-
+click 42 1 2 37=dirt*1 42=iron_boots*1
+click 8 0 6
+click -999 4 5
+click 17 5 5
+click 17 5 5
+click 42 5 5
+click 17 5 5
+click 10 5 5
+click -999 6 5
+click 15 1 1 15=- 43=stone*20
+click 7 0 0
+click -999 1 0
+click 1 0 0 1=- cursor=iron_boots*1
+click 45 5 2 41=iron_helmet*1 45=iron_helmet*1/3
+click 45 3 2 39=iron_helmet*1/3 45=shield*1/1
+click 8 0 0 8=iron_boots*1 cursor=-
+click 20 1 0
+click 36 1 6
+click 41 1 0 41=- cursor=iron_helmet*1
+click -999 0 5
+start creative 0 1=dirt*1 2=dirt*1 3=ender_pearl*1 4=iron_boots*1 10=shield*1 11=ender_pearl*1 12=iron_sword*1/2 13=shield*1/1 14=stone*41 15=dirt*64 16=iron_helmet*1 17=iron_boots*1 19=stone*27 20=stone*53 21=iron_sword*1/1 22=stone*13 23=carved_pumpkin*46 24=dirt*1 25=stone*1 26=iron_sword*1 27=iron_helmet*1 28=ender_pearl*14 29=stone*18 30=iron_helmet*1/2 31=stone*11 33=dirt*5 34=dirt*29 35=stone*24 36=dirt*1 37=shield*1 38=shield*1 39=carved_pumpkin*38 40=ender_pearl*3 41=ender_pearl*1 43=shield*1/3 44=iron_sword*1/3 45=iron_boots*1
+click 45 40 2
+click -999 0 0
+click 4 2 2 4=shield*1 38=iron_boots*1
+click 34 0 1 34=- 36=dirt*30
+click 43 1 0 43=- cursor=shield*1/3
+click 20 0 1 20=- 42=stone*53
+click 2 1 0 2=shield*1/3 cursor=dirt*1
+click -999 0 5
+click 26 1 5
+click 24 1 5
+click 43 1 5
+click 12 1 5
+click -999 2 5 24=dirt*2 cursor=-
+click 40 1 1 11=ender_pearl*4 40=-
+click -999 4 5
+click 14 5 5
+click 6 5 5
+click 11 5 5
+click 11 5 5
+click -999 6 5
+click -999 0 5
+click 35 1 5
+click 34 1 5
+click 6 1 5
+click 31 1 5
+click -999 2 5
+click 39 0 1 5=carved_pumpkin*1 9=carved_pumpkin*19 23=carved_pumpkin*64 39=-
+click -999 4 5
+click -999 6 5
+click 20 2 3
+click 25 1 0 25=- cursor=stone*1
+click 8 0 0
+click -999 0 0 cursor=- drop=stone*1
+click 33 0 0 33=- cursor=dirt*5
+click -999 4 5
+click 19 5 5
+click 23 5 5
+click -999 6 5
+click 29 1 6
+click 29 2 3
+start survival 1 1=ender_pearl*8 2=stone*35 3=stone*38 4=stone*1 9=stone*25 10=stone*32 11=iron_boots*1/2 12=stone*8 13=iron_sword*1 14=stone*18 15=stone*64 16=iron_helmet*1/3 17=stone*1 18=carved_pumpkin*64 19=iron_helmet*1/1 20=ender_pearl*14 21=stone*12 22=dirt*52 23=carved_pumpkin*62 24=iron_sword*1/2 25=iron_boots*1 26=dirt*1 27=ender_pearl*3 28=iron_helmet*1 29=ender_pearl*1 30=ender_pearl*1 31=iron_helmet*1 32=dirt*16 33=dirt*1 34=ender_pearl*16 35=ender_pearl*4 36=carved_pumpkin*36 37=iron_helmet*1 38=carved_pumpkin*25 39=stone*1 40=iron_boots*1/2 41=stone*9 42=stone*64 43=stone*25 44=ender_pearl*1 45=ender_pearl*10
+click 21 7 2 21=stone*25 43=stone*12
+click 38 1 4 38=- drop=carved_pumpkin*25
+click 0 4 2
+click -999 4 5
+click 29 5 5
+click 41 5 5
+click 1 5 5
+click -999 6 5
+click 36 2 2 36=- 38=carved_pumpkin*36
+click 25 1 0 25=- cursor=iron_boots*1
+click 4 1 0 4=iron_boots*1 cursor=stone*1
+click 23 1 0 23=stone*1 cursor=carved_pumpkin*62
+click 43 1 0 43=carved_pumpkin*62 cursor=stone*12
+click -999 0 0 cursor=- drop=stone*12
+click 40 0 0 40=- cursor=iron_boots*1/2
+click 0 5 2
+click 37 0 0 37=iron_boots*1/2 cursor=iron_helmet*1
+click 34 1 0 34=iron_helmet*1 cursor=ender_pearl*16
+click -999 4 5
+click 13 5 5
+click 2 5 5
+click -999 6 5
+click 25 1 4
+click -999 0 0 cursor=- drop=ender_pearl*16
+click 7 2 3
+click 40 0 0
+click 36 0 4
+click 41 0 1 9=stone*34 41=-
+click 17 1 1 17=- 39=stone*2
+click 38 0 0 38=- cursor=carved_pumpkin*36
+click 37 0 0 37=carved_pumpkin*36 cursor=iron_boots*1/2
+click -999 4 5
+click 39 5 5
+click 45 5 5
+click 7 5 5
+click 34 5 5
+click 12 5 5
+click -999 6 5
+click 37 0 0 37=iron_boots*1/2 cursor=carved_pumpkin*36
+click 44 1 0 44=carved_pumpkin*36 cursor=ender_pearl*1
+start survival 2 3=iron_boots*1/1 12=iron_boots*1 34=shield*1 40=dirt*1
+click 18 0 0
+click 2 1 6
+click 8 1 0
+click -999 4 5
+click 9 5 5
+click -999 6 5
+click 2 0 0
+click 0 0 0
+click 36 1 0
+click 31 1 1
+click 45 1 0
+click -999 4 5
+click 38 5 5
+click 8 5 5
+click 45 5 5
+click -999 6 5
+click 7 1 6
+click 4 0 6
+click 26 2 3
+click -999 1 1
+click 36 1 0
+click -999 0 0
+click 32 0 1
+click 34 0 4 34=- drop=shield*1
+click 41 2 2
+click 4 1 1
+click 25 0 6
+click 5 0 0
+click -999 4 5
+click 8 5 5
+click 40 5 5
+click 35 5 5
+click 31 5 5
+click -999 6 5
+click 45 7 2
+click 44 5 2
+click 44 5 2
+click 43 1 2
+click 38 2 3
+click 38 5 2
+start survival 3 1=iron_boots*1/2 2=stone*64 3=stone*11 9=shield*1 11=dirt*1 14=stone*1 16=dirt*38 18=dirt*1 20=shield*1 23=dirt*55 26=dirt*2 27=shield*1/1 28=iron_sword*1/1 29=shield*1 30=dirt*1 31=iron_boots*1 32=carved_pumpkin*43 34=dirt*1 35=carved_pumpkin*30 37=iron_boots*1 38=iron_sword*1/3 40=stone*53 42=iron_helmet*1 43=stone*1 45=dirt*1
+click 2 0 0 2=- cursor=stone*64
+click 35 0 0 35=stone*64 cursor=carved_pumpkin*30
+click -999 8 5
+click 2 9 5
+click -999 10 5
+click 42 2 3
+click 44 1 0 44=carved_pumpkin*1 cursor=carved_pumpkin*29
+click 26 1 0 26=carved_pumpkin*29 cursor=dirt*2
+click 22 0 0 22=dirt*2 cursor=-
+click 39 2 3
+click 39 7 2 39=stone*1 43=-
+click 41 0 6
+click 36 0 0
+click 4 0 1
+click -999 1 6
+click 42 2 3
+click 21 8 2 21=carved_pumpkin*1 44=-
+click 39 0 1 14=stone*2 39=-
+click -999 1 0
+click -999 4 5
+click 40 5 5
+click 41 5 5
+click -999 6 5
+click -999 4 5
+click 18 5 5
+click 35 5 5
+click 28 5 5
+click 29 5 5
+click 20 5 5
+click -999 6 5
+click 29 0 0 29=- cursor=shield*1
+click 42 1 0 42=shield*1 cursor=iron_helmet*1
+click 45 0 0 45=iron_helmet*1 cursor=dirt*1
+click 16 0 0 16=dirt*39 cursor=-
+click 43 1 0
+click 16 0 0 16=- cursor=dirt*39
+click -999 0 5
+click 43 1 5
+click 22 1 5
+click 31 1 5
+start creative 4 1=stone*8 4=dirt*14 9=stone*16 10=stone*16 11=dirt*52 12=stone*18 15=dirt*1 18=iron_helmet*1/2 19=ender_pearl*1 20=ender_pearl*8 21=iron_boots*1 24=iron_sword*1 25=ender_pearl*4 26=dirt*22 27=shield*1/3 28=iron_boots*1 29=stone*63 33=dirt*40 36=iron_sword*1 37=ender_pearl*14 38=ender_pearl*13 44=iron_sword*1/1 45=ender_pearl*9
+click 42 0 1
+click 6 2 3
+click 26 7 2 26=- 43=dirt*22
+click 44 5 2 41=iron_sword*1/1 44=-
+click 24 1 2 24=ender_pearl*14 37=iron_sword*1
+click 38 7 2 38=dirt*22 43=ender_pearl*13
+click 39 1 0
+click 27 1 1 27=- 39=shield*1/3
+click 1 0 0 1=- cursor=stone*8
+click 17 1 0 17=stone*1 cursor=stone*7
+click 44 1 4
+click -999 8 5
+click -999 10 5
+click 38 2 3
+click -999 1 0 cursor=stone*6 drop=stone*1
+click 45 0 0 45=stone*6 cursor=ender_pearl*9
+click 40 1 1
+click -999 8 5
+click 16 9 5
+click 12 9 5
+click -999 10 5
+click 38 1 0 38=ender_pearl*9 cursor=dirt*22
+click 43 1 0 43=dirt*22 cursor=ender_pearl*13
+click -999 0 5
+click 13 1 5
+click 0 1 5
+click 35 1 5
+click 0 1 5
+click 40 1 5
+click -999 2 5 13=ender_pearl*4 35=ender_pearl*4 40=ender_pearl*4 cursor=ender_pearl*1
+click 43 0 0 43=ender_pearl*1 cursor=dirt*22
+click -999 0 0 cursor=- drop=dirt*22
+click 27 0 0
+click 6 1 0
+click 38 0 6
+click 42 0 0
+click 36 1 0 36=- cursor=iron_sword*1
+click 2 0 0 2=iron_sword*1 cursor=-
+click 42 1 0
+click 36 1 0
