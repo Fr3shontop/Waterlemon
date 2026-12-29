@@ -1,5 +1,7 @@
 //! Types shared by the Waterlemon crates.
 
+use std::ops::{Add, Mul, Sub};
+
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -41,12 +43,53 @@ pub struct ProfileProperty {
     pub signature: Option<String>,
 }
 
-/// A point in the world, in blocks. Y points up.
+/// A point in the world or a movement, in blocks. Y points up.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Vec3 {
     pub x: f64,
     pub y: f64,
     pub z: f64,
+}
+
+impl Vec3 {
+    pub const ZERO: Self = Self::new(0.0, 0.0, 0.0);
+
+    pub const fn new(x: f64, y: f64, z: f64) -> Self {
+        Self { x, y, z }
+    }
+
+    pub fn length_squared(self) -> f64 {
+        self.x * self.x + self.y * self.y + self.z * self.z
+    }
+
+    /// The square of the length without the height.
+    pub fn horizontal_squared(self) -> f64 {
+        self.x * self.x + self.z * self.z
+    }
+}
+
+impl Add for Vec3 {
+    type Output = Self;
+
+    fn add(self, other: Self) -> Self {
+        Self::new(self.x + other.x, self.y + other.y, self.z + other.z)
+    }
+}
+
+impl Sub for Vec3 {
+    type Output = Self;
+
+    fn sub(self, other: Self) -> Self {
+        Self::new(self.x - other.x, self.y - other.y, self.z - other.z)
+    }
+}
+
+impl Mul<f64> for Vec3 {
+    type Output = Self;
+
+    fn mul(self, factor: f64) -> Self {
+        Self::new(self.x * factor, self.y * factor, self.z * factor)
+    }
 }
 
 /// Where an entity looks, in degrees.
@@ -64,6 +107,121 @@ pub struct BlockPos {
     pub x: i32,
     pub y: i32,
     pub z: i32,
+}
+
+impl BlockPos {
+    pub const fn new(x: i32, y: i32, z: i32) -> Self {
+        Self { x, y, z }
+    }
+
+    /// The block next to this one.
+    pub fn next(self, direction: Direction) -> Self {
+        let [x, y, z] = direction.offset();
+        // Coordinates from a client may be at the limits of `i32`.
+        Self {
+            x: self.x.saturating_add(x),
+            y: self.y.saturating_add(y),
+            z: self.z.saturating_add(z),
+        }
+    }
+
+    /// The corner with the lowest coordinates.
+    pub fn corner(self) -> Vec3 {
+        Vec3::new(self.x.into(), self.y.into(), self.z.into())
+    }
+
+    pub fn center(self) -> Vec3 {
+        self.corner() + Vec3::new(0.5, 0.5, 0.5)
+    }
+}
+
+/// One of the six sides of a block, with the numbers that the protocol uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Direction {
+    Down,
+    Up,
+    /// Towards lower Z
+    North,
+    South,
+    /// Towards lower X
+    West,
+    East,
+}
+
+impl Direction {
+    pub const ALL: [Self; 6] = [
+        Self::Down,
+        Self::Up,
+        Self::North,
+        Self::South,
+        Self::West,
+        Self::East,
+    ];
+    /// In the order of a turn to the right, starting in the south like the yaw
+    /// of an entity.
+    pub const HORIZONTAL: [Self; 4] = [Self::South, Self::West, Self::North, Self::East];
+
+    pub fn offset(self) -> [i32; 3] {
+        match self {
+            Self::Down => [0, -1, 0],
+            Self::Up => [0, 1, 0],
+            Self::North => [0, 0, -1],
+            Self::South => [0, 0, 1],
+            Self::West => [-1, 0, 0],
+            Self::East => [1, 0, 0],
+        }
+    }
+
+    pub fn opposite(self) -> Self {
+        match self {
+            Self::Down => Self::Up,
+            Self::Up => Self::Down,
+            Self::North => Self::South,
+            Self::South => Self::North,
+            Self::West => Self::East,
+            Self::East => Self::West,
+        }
+    }
+
+    pub fn is_horizontal(self) -> bool {
+        !matches!(self, Self::Down | Self::Up)
+    }
+
+    /// Turns to the right, seen from above. Up and down stay the same.
+    pub fn clockwise(self) -> Self {
+        match self {
+            Self::North => Self::East,
+            Self::East => Self::South,
+            Self::South => Self::West,
+            Self::West => Self::North,
+            vertical => vertical,
+        }
+    }
+
+    /// The name in properties of blocks.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Down => "down",
+            Self::Up => "up",
+            Self::North => "north",
+            Self::South => "south",
+            Self::West => "west",
+            Self::East => "east",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|direction| direction.name() == name)
+    }
+
+    /// The horizontal direction in which somebody looks.
+    pub fn from_yaw(yaw: f32) -> Self {
+        // A value that is not a number becomes 0.
+        let quarter = (yaw / 90.0 + 0.5).floor() as i32;
+        Self::HORIZONTAL[quarter.rem_euclid(4) as usize]
+    }
 }
 
 impl From<Vec3> for BlockPos {
@@ -96,6 +254,52 @@ impl From<BlockPos> for ChunkPos {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn directions_fit_together() {
+        for (number, direction) in Direction::ALL.into_iter().enumerate() {
+            assert_eq!(direction as usize, number);
+            let [there, back] = [direction, direction.opposite()].map(Direction::offset);
+            assert_eq!([0, 1, 2].map(|axis| there[axis] + back[axis]), [0; 3]);
+            assert_eq!(Direction::from_name(direction.name()), Some(direction));
+            let turned = (0..4).fold(direction, |direction, _| direction.clockwise());
+            assert_eq!(turned, direction);
+        }
+        assert_eq!(Direction::North.clockwise(), Direction::East);
+        assert_eq!(Direction::from_name("left"), None);
+        for (yaw, direction) in [
+            (0.0, Direction::South),
+            (44.0, Direction::South),
+            (46.0, Direction::West),
+            (180.0, Direction::North),
+            (-90.0, Direction::East),
+            (-46.0, Direction::East),
+            (630.0, Direction::East),
+        ] {
+            assert_eq!(Direction::from_yaw(yaw), direction, "{yaw}");
+        }
+    }
+
+    #[test]
+    fn blocks_have_neighbors_and_a_center() {
+        let block = BlockPos::new(1, 2, 3);
+        assert_eq!(block.next(Direction::East), BlockPos::new(2, 2, 3));
+        assert_eq!(block.next(Direction::North), BlockPos::new(1, 2, 2));
+        let last = BlockPos::new(i32::MAX, i32::MIN, 0);
+        assert_eq!(last.next(Direction::East), last);
+        assert_eq!(last.next(Direction::Down), last);
+        assert_eq!(block.center(), Vec3::new(1.5, 2.5, 3.5));
+    }
+
+    #[test]
+    fn vectors_can_be_calculated_with() {
+        let (a, b) = (Vec3::new(1.0, 2.0, 3.0), Vec3::new(0.5, 0.0, -1.0));
+        assert_eq!(a + b, Vec3::new(1.5, 2.0, 2.0));
+        assert_eq!(a - b, Vec3::new(0.5, 2.0, 4.0));
+        assert_eq!(a * 2.0, Vec3::new(2.0, 4.0, 6.0));
+        assert_eq!(a.length_squared(), 14.0);
+        assert_eq!(a.horizontal_squared(), 10.0);
+    }
 
     #[test]
     fn negative_coordinates_are_rounded_down() {

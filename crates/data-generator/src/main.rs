@@ -81,12 +81,12 @@ fn run() -> Result<()> {
     };
     let items = names("minecraft:item")?;
     let json = |path: PathBuf| -> Result<Value> { Ok(serde_json::from_slice(&read(&path)?)?) };
-    let block_items: Vec<_> = facts.blocks.iter().map(|block| block.item).collect();
     let components = generated.join("reports/minecraft/components/item");
     let code = items::render(
         items.registry,
         &names("minecraft:block")?,
-        &block_items,
+        &facts.items,
+        &facts.placements,
         |name| json(components.join(format!("{}.json", registries::path(name)?))),
     )?;
     write("items.rs", &code)?;

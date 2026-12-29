@@ -22,6 +22,20 @@ pub struct Facts {
     states: Vec<State>,
     /// In the order of their IDs.
     pub blocks: Vec<Block>,
+    /// The states of a placed block, see `Placement` in the data crate.
+    pub placements: Vec<Vec<Option<i16>>>,
+    /// In the order of their IDs.
+    pub items: Vec<PlacedItem>,
+}
+
+/// What an item places.
+#[derive(Deserialize, Default)]
+pub struct PlacedItem {
+    pub block: Option<u16>,
+    /// E.g. a torch on a wall
+    pub other_block: Option<u16>,
+    /// `None` if it is always the default state.
+    pub placement: Option<usize>,
 }
 
 #[derive(Deserialize, Clone, PartialEq, Eq, Hash)]
@@ -56,6 +70,7 @@ pub struct Block {
     entity_type: Option<u16>,
     falls: bool,
     connections: Option<usize>,
+    open_sounds: Option<(u16, u16)>,
     sound_volume: f32,
     sound_pitch: f32,
     place_sound: u16,
@@ -114,10 +129,17 @@ pub fn parse(path: &Path) -> Result<Facts> {
         let connections = block.connections;
         connections.is_none_or(|connections| connections < facts.neighbors.len())
     };
-    if facts.states.iter().all(is_valid) && facts.blocks.iter().all(has_neighbors) {
+    let has_table = |item: &PlacedItem| {
+        let placement = item.placement;
+        placement.is_none_or(|placement| placement < facts.placements.len())
+    };
+    if facts.states.iter().all(is_valid)
+        && facts.blocks.iter().all(has_neighbors)
+        && facts.items.iter().all(has_table)
+    {
         Ok(facts)
     } else {
-        Err("a block state has an unknown shape".into())
+        Err("the facts refer to a list that does not exist".into())
     }
 }
 
@@ -252,6 +274,7 @@ fn render_block(block: &Block) -> String {
         entity_type,
         falls,
         connections,
+        open_sounds,
         sound_volume,
         sound_pitch,
         place_sound,
@@ -261,7 +284,7 @@ fn render_block(block: &Block) -> String {
     format!(
         "BlockFacts {{ hardness: {hardness:?}, needs_tool: {needs_tool}, friction: {friction:?}, \
         item: {item}, entity_type: {entity_type:?}, falls: {falls}, \
-        connections: {connections}, sound_volume: {sound_volume:?}, \
+        connections: {connections}, open_sounds: {open_sounds:?}, sound_volume: {sound_volume:?}, \
         sound_pitch: {sound_pitch:?}, place_sound: {place_sound}, hit_sound: {hit_sound} }}"
     )
 }
@@ -309,11 +332,14 @@ mod tests {
                 entity_type: None,
                 falls: false,
                 connections: Some(0),
+                open_sounds: Some((3, 4)),
                 sound_volume: 1.0,
                 sound_pitch: 1.0,
                 place_sound: 8,
                 hit_sound: 9,
             }],
+            placements: Vec::new(),
+            items: Vec::new(),
         };
 
         let code = render(&facts).expect("few states");

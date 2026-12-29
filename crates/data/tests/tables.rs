@@ -6,8 +6,8 @@ use std::collections::HashSet;
 
 use waterlemon_data::registries::{BLOCK, ITEM};
 use waterlemon_data::{
-    Aabb, BLOCKS, EquipmentSlot, Registry, STATE_COUNT, TAGS, block_drops, block_facts, block_of,
-    item_facts, registries, state_facts, synchronized,
+    Aabb, BLOCKS, EquipmentSlot, ITEM_FACTS, Registry, STATE_COUNT, Situation, TAGS, Tilt,
+    block_drops, block_facts, block_of, item_facts, registries, state_facts, synchronized,
 };
 
 #[test]
@@ -240,6 +240,8 @@ fn item_facts_describe_the_right_items() {
 
     let helmet = facts("minecraft:iron_helmet");
     assert_eq!(helmet.slot, Some(EquipmentSlot::Head));
+    let shield = item_facts(item("minecraft:shield")).expect("facts");
+    assert_eq!(shield.slot, Some(EquipmentSlot::OffHand));
     assert_eq!((helmet.armor, helmet.max_damage), (2.0, 165));
 
     let pickaxe = facts("minecraft:iron_pickaxe");
@@ -295,4 +297,85 @@ fn blocks_know_the_neighbors_they_need() {
     let sides = [stone, birch, nether, air].map(|state| connections.contains(2, state));
     assert_eq!(sides, [true, true, false, false]);
     assert!(block_facts(block("minecraft:sand")).expect("facts").falls);
+}
+
+#[test]
+fn items_place_the_right_state() {
+    let place = |name: &str, side, turn, tilt, is_upper_half| {
+        let situation = Situation {
+            side,
+            turn,
+            tilt,
+            is_upper_half,
+        };
+        let facts = item_facts(item(&format!("minecraft:{name}"))).expect("facts");
+        let state = facts.placed_state(situation)?;
+        let block = &BLOCKS[usize::from(block_of(state).expect("a block"))];
+        Some((block.name, state - block.first_state))
+    };
+    let state = |name: &str, properties: &str| {
+        let block = &BLOCKS[usize::from(block(&format!("minecraft:{name}")))];
+        let mut position = 0;
+        for property in block.properties {
+            let start = properties.find(property.name).expect("a value");
+            let value = &properties[start + property.name.len() + 1..];
+            let value = value.split(',').next();
+            let index = property.values.iter().position(|v| Some(*v) == value);
+            position = position * property.values.len() + index.expect("a known value");
+        }
+        Some((block.name, position as u16))
+    };
+    const TOP: usize = 1;
+    const NORTH: usize = 2;
+    let level = Tilt::SlightlyDown;
+
+    // Looking to the west.
+    let stairs = |half: &str| {
+        let properties = format!("facing=west,half={half},shape=straight,waterlogged=false");
+        state("oak_stairs", &properties)
+    };
+    assert_eq!(place("oak_stairs", TOP, 1, level, true), stairs("bottom"));
+    assert_eq!(place("oak_stairs", NORTH, 1, level, true), stairs("top"));
+    assert_eq!(place("oak_stairs", 0, 1, level, false), stairs("top"));
+
+    assert_eq!(place("torch", TOP, 0, level, false), state("torch", ""));
+    let wall_torch = state("wall_torch", "facing=north");
+    assert_eq!(place("torch", NORTH, 0, level, false), wall_torch);
+
+    let piston = |facing: &str| state("piston", &format!("facing={facing},extended=false"));
+    assert_eq!(place("piston", TOP, 3, level, false), piston("west"));
+    assert_eq!(place("piston", TOP, 3, Tilt::Up, false), piston("down"));
+    assert_eq!(place("piston", TOP, 3, Tilt::Down, false), piston("up"));
+
+    // There is no place for the upper half of a door below a block.
+    assert_eq!(place("oak_door", 0, 0, level, false), None);
+    assert_eq!(place("stone", 0, 0, level, false), state("stone", ""));
+    assert_eq!(place("stick", 0, 0, level, false), None);
+    assert_eq!(place("stick", 6, 0, level, false), None);
+
+    let sounds = |name| block_facts(block(name)).expect("facts").open_sounds;
+    assert!(sounds("minecraft:oak_door").is_some());
+    assert!(sounds("minecraft:iron_door").is_none());
+    assert!(sounds("minecraft:stone").is_none());
+}
+
+/// Every item places a state of its own blocks in all situations.
+#[test]
+fn placed_states_belong_to_the_item() {
+    for facts in &ITEM_FACTS {
+        for index in 0..192_usize {
+            let tilts = [Tilt::Up, Tilt::SlightlyUp, Tilt::SlightlyDown, Tilt::Down];
+            let state = facts.placed_state(Situation {
+                side: index / 32,
+                turn: index / 8 % 4,
+                tilt: tilts[index / 2 % 4],
+                is_upper_half: index % 2 == 1,
+            });
+            if let Some(state) = state {
+                let block = block_of(state);
+                assert!(block.is_some());
+                assert!(block == facts.block || block == facts.other_block);
+            }
+        }
+    }
 }

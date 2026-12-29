@@ -36,6 +36,7 @@ The metadata address comes from the [version manifest](https://piston-meta.mojan
 | Blocks and block states | `reports/blocks.json` |
 | Tags | `data/minecraft/tags/<registry>` in the output of the generator |
 | Shapes, light and hardness of blocks, what they need next to them and what fences connect to | the official classes, asked by our `Facts.java` |
+| Which block state an item places | the same program: it places every item in 192 situations, for all sides of the clicked block and all directions in which a player can look |
 | Drops of blocks | `data/minecraft/loot_table/blocks/` in the output of the generator |
 | List of data component types | `reports/registries.json`, registry `minecraft:data_component_type` |
 | Default item components, e.g. the stack size, tools and armor | `reports/minecraft/components/item/` |

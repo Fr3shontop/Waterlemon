@@ -18,7 +18,8 @@ mod generated {
 pub use generated::blocks::BLOCKS;
 use generated::drops::BLOCK_DROPS;
 use generated::facts::{BLOCK_FACTS, KINDS, STATE_KINDS};
-use generated::items::ITEM_FACTS;
+/// In the order of the registry `minecraft:item`.
+pub use generated::items::ITEM_FACTS;
 /// Registries that are built into the game. Their IDs only change with the
 /// version.
 pub use generated::registries;
@@ -166,6 +167,8 @@ pub struct BlockFacts {
     pub falls: bool,
     /// The states that a fence, a pane or a wall connects to.
     pub connections: Option<&'static Neighbors>,
+    /// The sounds of opening and closing something that opens by hand.
+    pub open_sounds: Option<(u16, u16)>,
     pub sound_volume: f32,
     pub sound_pitch: f32,
     /// ID in the registry `minecraft:sound_event`.
@@ -215,6 +218,10 @@ pub struct ItemFacts {
     pub max_damage: u16,
     /// The block that it places.
     pub block: Option<u16>,
+    /// Another block that it can place, e.g. a torch on a wall.
+    pub other_block: Option<u16>,
+    /// `None` if it always places the default state.
+    pub placement: Option<&'static Placement>,
     /// Where a player can wear it.
     pub slot: Option<EquipmentSlot>,
     pub armor: f32,
@@ -233,6 +240,7 @@ pub enum EquipmentSlot {
     Chest,
     Legs,
     Feet,
+    OffHand,
 }
 
 /// How an item breaks blocks.
@@ -252,6 +260,63 @@ pub struct ToolRule {
     pub speed: Option<f32>,
     /// Whether blocks that need a tool drop something.
     pub is_correct: Option<bool>,
+}
+
+/// The states of a placed block in all situations: positions in the states of
+/// the block, negative ones starting at -1 in those of the other block.
+#[derive(Debug, PartialEq)]
+pub struct Placement(pub [i16; 192]);
+
+/// A situation in which an item places nothing.
+pub(crate) const NOWHERE: i16 = i16::MIN;
+
+/// How a player places a block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Situation {
+    /// The side of the clicked block, in the order of the sets of faces.
+    pub side: usize,
+    /// The horizontal direction in which the player looks: 0 to 3 for south,
+    /// west, north and east.
+    pub turn: usize,
+    pub tilt: Tilt,
+    /// The player clicks on the upper half of the block.
+    pub is_upper_half: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tilt {
+    /// More up than in any horizontal direction
+    Up,
+    SlightlyUp,
+    SlightlyDown,
+    Down,
+}
+
+impl ItemFacts {
+    /// The block state that the item places. `None` if it cannot be placed like
+    /// this. The neighbours may still forbid or change it.
+    pub fn placed_state(&self, situation: Situation) -> Option<u16> {
+        let block = BLOCKS.get(usize::from(self.block?))?;
+        let Some(Placement(states)) = self.placement else {
+            return Some(block.default_state);
+        };
+        let Situation {
+            side,
+            turn,
+            tilt,
+            is_upper_half,
+        } = situation;
+        let index = ((side * 4 + turn) * 4 + tilt as usize) * 2 + usize::from(is_upper_half);
+        let position = *states.get(index)?;
+        if position == NOWHERE {
+            None
+        } else if position < 0 {
+            let other = BLOCKS.get(usize::from(self.other_block?))?;
+            other.first_state.checked_add_signed(-1 - position)
+        } else {
+            block.first_state.checked_add_signed(position)
+        }
+    }
 }
 
 impl Tool {

@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use serde_json::{Map, Value};
 
+use crate::facts::PlacedItem;
 use crate::registries::Registry;
 use crate::tags::Tag;
 use crate::{HEADER, Result};
@@ -42,35 +43,48 @@ impl Names<'_> {
     }
 }
 
-/// Returns the code with the facts of all items. `components` returns the
-/// report of an item and `block_items` has the item of every block.
+/// Returns the code with the facts of all items. `placed` tells what each of
+/// them places and `components` returns its report.
 pub fn render(
     items: &Registry,
     blocks: &Names<'_>,
-    block_items: &[u16],
+    placed: &[PlacedItem],
+    placements: &[Vec<Option<i16>>],
     components: impl Fn(&str) -> Result<Value>,
 ) -> Result<String> {
+    if placed.len() != items.entries.len() {
+        return Err("the facts have another number of items".into());
+    }
     let mut code = format!(
-        "{HEADER}\nuse crate::{{EquipmentSlot, ItemFacts, Tool, ToolRule}};\n\n\
+        "{HEADER}\nuse crate::{{EquipmentSlot, ItemFacts, NOWHERE as NO, Placement, Tool, ToolRule}};\n\n\
         /// In the order of the item registry.\npub static ITEM_FACTS: [ItemFacts; {}] = [\n",
         items.entries.len()
     );
     let mut tools = Lists::new("TOOL_BLOCKS", "u16");
-    for (id, name) in items.entries.iter().enumerate() {
+    for (name, placed) in items.entries.iter().zip(placed) {
         let report = components(name)?;
         let components = object(field(&report, "components")?)?;
-        // Items like seeds have another name than their block.
-        let is_block = |block: &usize| usize::from(block_items[*block]) == id && id != 0;
-        let block = blocks.id(name).ok().filter(is_block);
-        let block = block.or_else(|| (0..block_items.len()).find(is_block));
-        code += &format!("    {},\n", item(components, block, blocks, &mut tools)?);
+        code += &format!("    {},\n", item(components, placed, blocks, &mut tools)?);
     }
-    Ok(code + "];\n" + &tools.code)
+    code += "];\n";
+    for (index, states) in placements.iter().enumerate() {
+        code += &format!("\nstatic PLACEMENT_{index}: Placement = Placement([\n");
+        // A line for every direction in which a player looks.
+        for line in states.chunks(8) {
+            let line = line.iter().map(|state| match state {
+                Some(state) => state.to_string(),
+                None => "NO".into(),
+            });
+            code += &format!("    {},\n", line.collect::<Vec<_>>().join(", "));
+        }
+        code += "]);\n";
+    }
+    Ok(code + &tools.code)
 }
 
 fn item(
     components: &Map<String, Value>,
-    block: Option<usize>,
+    placed: &PlacedItem,
     blocks: &Names<'_>,
     lists: &mut Lists,
 ) -> Result<String> {
@@ -99,6 +113,7 @@ fn item(
             "chest" => "Some(EquipmentSlot::Chest)",
             "legs" => "Some(EquipmentSlot::Legs)",
             "feet" => "Some(EquipmentSlot::Feet)",
+            "offhand" => "Some(EquipmentSlot::OffHand)",
             _ => "None",
         },
         None => "None",
@@ -135,9 +150,17 @@ fn item(
         }
         None => 0.0,
     };
+    let PlacedItem {
+        block, other_block, ..
+    } = placed;
+    let placement = match placed.placement {
+        Some(index) => format!("Some(&PLACEMENT_{index})"),
+        None => "None".into(),
+    };
     Ok(format!(
         "ItemFacts {{ max_count: {max_count}, max_damage: {max_damage}, block: {block:?}, \
-        slot: {slot}, armor: {:?}, toughness: {:?}, attack_damage: {:?}, attack_speed: {:?}, \
+        other_block: {other_block:?}, placement: {placement}, slot: {slot}, \
+        armor: {:?}, toughness: {:?}, attack_damage: {:?}, attack_speed: {:?}, \
         damage_per_attack: {damage_per_attack}, tool: {tool} }}",
         attribute("minecraft:armor"),
         attribute("minecraft:armor_toughness"),
@@ -422,7 +445,19 @@ mod tests {
             registry: &blocks,
             tags: &tags,
         };
-        let code = render(&items, &names, &[0, 3, 1], |name| {
+        let block = |block| PlacedItem {
+            block,
+            ..PlacedItem::default()
+        };
+        let torch = PlacedItem {
+            block: Some(1),
+            other_block: Some(0),
+            placement: Some(0),
+        };
+        let placed = [None, Some(2), None].map(block);
+        let placed = Vec::from_iter(placed.into_iter().chain([torch]));
+        let placements = [vec![Some(-1), None, Some(0)]];
+        let code = render(&items, &names, &placed, &placements, |name| {
             Ok(match name {
                 "pickaxe" => json!({"components": {
                     "minecraft:max_damage": 59,
@@ -444,9 +479,15 @@ mod tests {
             .lines()
             .filter(|line| line.contains("max_count"))
             .collect();
-        for (line, block) in lines.iter().zip(["None", "Some(2)", "None", "Some(1)"]) {
-            assert!(line.contains(&format!("block: {block},")), "{line}");
+        for (line, block) in lines.iter().zip([
+            "block: None, other_block: None, placement: None",
+            "block: Some(2), other_block: None, placement: None",
+            "block: None, other_block: None, placement: None",
+            "block: Some(1), other_block: Some(0), placement: Some(&PLACEMENT_0)",
+        ]) {
+            assert!(line.contains(block), "{line}");
         }
+        assert!(code.contains("PLACEMENT_0: Placement = Placement([\n    -1, NO, 0,\n]);"));
         assert!(lines[2].contains("max_count: 1, max_damage: 59"));
         assert!(lines[2].contains("armor: 0.0"));
         assert!(lines[2].contains("attack_damage: 1.0"));

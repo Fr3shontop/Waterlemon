@@ -5,10 +5,13 @@ import java.lang.reflect.Proxy;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.StringJoiner;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -16,6 +19,7 @@ import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.server.RegistryLayer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.repository.ServerPacksSource;
 import net.minecraft.server.packs.resources.MultiPackResourceManager;
@@ -23,23 +27,42 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.tags.TagLoader;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.ScheduledTickAccess;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.FenceBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.IronBarsBlock;
 import net.minecraft.world.level.block.SupportType;
+import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.WallBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockSetType;
+import net.minecraft.world.level.block.state.properties.WoodType;
+import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
+import sun.reflect.ReflectionFactory;
 
 /**
- * Asks the official 26.3 server for facts about blocks that its reports do not contain. Prints
- * them as JSON into the file that is given as the argument.
+ * Asks the official 26.3 server for facts about blocks and items that its reports do not contain.
+ * Prints them as JSON into the file that is given as the argument.
  */
 public class Facts {
     public static void main(String[] args) throws Exception {
@@ -76,12 +99,20 @@ public class Facts {
                     ? null : neighbors.computeIfAbsent(connections, key -> neighbors.size());
             blocks.add(block(block, connectionIndex));
         }
+        var placements = new LinkedHashMap<String, Integer>();
+        var level = PlacementLevel.create();
+        var items = new ArrayList<String>();
+        for (Item item : BuiltInRegistries.ITEM) {
+            items.add(item instanceof BlockItem blockItem ? blockItem(blockItem, level, placements) : "{}");
+        }
         try (var out = new PrintWriter(Path.of(args[0]).toFile(), "UTF-8")) {
             out.print("{\"shapes\":[" + String.join(",\n", shapes.keySet()));
             out.print("],\n\"faces\":[" + String.join(",\n", faces.keySet()));
             out.print("],\n\"neighbors\":[" + String.join(",\n", neighbors.keySet()));
             out.print("],\n\"states\":[" + String.join(",\n", states));
-            out.print("],\n\"blocks\":[" + String.join(",\n", blocks) + "]}\n");
+            out.print("],\n\"blocks\":[" + String.join(",\n", blocks));
+            out.print("],\n\"placements\":[" + String.join(",\n", placements.keySet()));
+            out.print("],\n\"items\":[" + String.join(",\n", items) + "]}\n");
         }
         System.exit(0);
     }
@@ -223,6 +254,225 @@ public class Facts {
         return sides.toString();
     }
 
+    /** A world in which a player places a block. */
+    private static class PlacementLevel extends ServerLevel {
+        /** Which blocks exist next to the new one. */
+        private enum Around { FREE_ABOVE, ALL, ONLY_BELOW, IN_WATER }
+
+        private BlockState base;
+        private Around around;
+        private BlockPos target;
+        private boolean isOnCeiling;
+
+        private PlacementLevel() {
+            super(null, null, null, null, null, null, false, 0, null, false);
+        }
+
+        /** The constructor of a level needs a whole server, so it does not run. */
+        static PlacementLevel create() throws ReflectiveOperationException {
+            return (PlacementLevel) ReflectionFactory.getReflectionFactory()
+                    .newConstructorForSerialization(PlacementLevel.class, Object.class.getDeclaredConstructor())
+                    .newInstance();
+        }
+
+        @Override
+        public BlockState getBlockState(BlockPos pos) {
+            var isBase = switch (around) {
+                case FREE_ABOVE -> pos.distManhattan(target) == 1 && (isOnCeiling || !pos.equals(target.above()));
+                case ALL, IN_WATER -> pos.distManhattan(target) == 1;
+                case ONLY_BELOW -> pos.equals(target.below());
+            };
+            var other = around == Around.IN_WATER ? Blocks.WATER : Blocks.AIR;
+            return isBase ? base : other.defaultBlockState();
+        }
+
+        @Override
+        public FluidState getFluidState(BlockPos pos) {
+            return getBlockState(pos).getFluidState();
+        }
+
+        @Override
+        public BlockEntity getBlockEntity(BlockPos pos) {
+            return null;
+        }
+
+        @Override
+        public List<Entity> getEntities(Entity except, AABB area, Predicate<? super Entity> selector) {
+            return List.of();
+        }
+
+        @Override
+        public int getMaxLocalRawBrightness(BlockPos pos, int skyDarkening) {
+            return 10;
+        }
+
+        @Override
+        public int getRawBrightness(BlockPos pos, int skyDarkening) {
+            return 10;
+        }
+
+        @Override
+        public RandomSource getRandom() {
+            return RandomSource.create(0);
+        }
+
+        @Override
+        public WorldBorder getWorldBorder() {
+            return new WorldBorder();
+        }
+
+        @Override
+        public boolean isUnobstructed(BlockState state, BlockPos pos, CollisionContext context) {
+            return true;
+        }
+
+        @Override
+        public void scheduleTick(BlockPos pos, Block block, int delay) {}
+
+        @Override
+        public int getMinY() {
+            return -64;
+        }
+
+        @Override
+        public int getHeight() {
+            return 384;
+        }
+    }
+
+    /** A click on a block at the origin by somebody who looks in the given direction. */
+    private static class Placing extends BlockPlaceContext {
+        private final float yaw;
+        private final float pitch;
+
+        Placing(PlacementLevel level, Direction side, float yaw, float pitch, double height) {
+            var x = 0.5 + side.getStepX() * 0.5;
+            var y = side.getAxis() == Direction.Axis.Y ? 0.5 + side.getStepY() * 0.5 : height;
+            var z = 0.5 + side.getStepZ() * 0.5;
+            super(level, null, InteractionHand.MAIN_HAND, ItemStack.EMPTY,
+                    new BlockHitResult(new Vec3(x, y, z), side, BlockPos.ZERO, false));
+            this.yaw = yaw;
+            this.pitch = pitch;
+            this.replaceClicked = false;
+        }
+
+        @Override
+        public Direction getHorizontalDirection() {
+            return Direction.fromYRot(yaw);
+        }
+
+        @Override
+        public Direction getNearestLookingVerticalDirection() {
+            return pitch < 0 ? Direction.UP : Direction.DOWN;
+        }
+
+        @Override
+        public Direction getNearestLookingDirection() {
+            return nearest()[0];
+        }
+
+        @Override
+        public Direction[] getNearestLookingDirections() {
+            var towardsBlock = getClickedFace().getOpposite();
+            var others = Arrays.stream(nearest()).filter(direction -> direction != towardsBlock);
+            return Stream.concat(Stream.of(towardsBlock), others).toArray(Direction[]::new);
+        }
+
+        private Direction[] nearest() {
+            var look = Vec3.directionFromRotation(pitch, yaw);
+            return Arrays.stream(Direction.values())
+                    .sorted(Comparator.comparingDouble(direction -> -look.dot(direction.getUnitVec3())))
+                    .toArray(Direction[]::new);
+        }
+
+        @Override
+        public boolean isSecondaryUseActive() {
+            return false;
+        }
+
+        @Override
+        public float getRotation() {
+            return yaw;
+        }
+    }
+
+    /** What an item places. The names of the fields are those of the generated table. */
+    private static String blockItem(
+            BlockItem item, PlacementLevel level, LinkedHashMap<String, Integer> placements) throws Exception {
+        var block = item.getBlock();
+        var fields = new Fields().add("block", BuiltInRegistries.BLOCK.getId(block));
+        var usual = Stream.of(Blocks.STONE, Blocks.DIRT, Blocks.SAND);
+        for (var base : Stream.concat(usual, BuiltInRegistries.BLOCK.stream()).toList()) {
+            for (var around : PlacementLevel.Around.values()) {
+                level.base = base.defaultBlockState();
+                level.around = around;
+                var states = placedStates(item, level);
+                if (states.stream().allMatch(Objects::isNull)) {
+                    continue;
+                }
+                if (states.stream().allMatch(state -> state == block.defaultBlockState())
+                        || connections(block.defaultBlockState(), new BlockState[0]) != null) {
+                    return fields.toString();
+                }
+                var other = states.stream().filter(state -> state != null && !state.is(block)).findFirst();
+                other.ifPresent(state -> fields.add("other_block", BuiltInRegistries.BLOCK.getId(state.getBlock())));
+                var table = states.stream().map(state -> state == null ? "null" : placedState(state, block)).toList();
+                return fields.add("placement", placements.computeIfAbsent(table.toString(), key -> placements.size()))
+                        .toString();
+            }
+        }
+        throw new IllegalStateException(item + " cannot be placed anywhere");
+    }
+
+    /**
+     * The states of a new block for all six sides of the clicked block, for a player who looks to
+     * the south, west, north and east, up, slightly up, slightly down and down, and who clicks on
+     * the lower and on the upper half of the side.
+     */
+    private static List<BlockState> placedStates(BlockItem item, PlacementLevel level) throws Exception {
+        var method = BlockItem.class.getDeclaredMethod("getPlacementState", BlockPlaceContext.class);
+        method.setAccessible(true);
+        var states = new ArrayList<BlockState>();
+        for (var side : Direction.values()) {
+            for (float yaw : new float[] {5, 95, 185, 275}) {
+                for (float pitch : new float[] {-80, -10, 10, 80}) {
+                    for (double height : new double[] {0.25, 0.75}) {
+                        level.target = BlockPos.ZERO.relative(side);
+                        level.isOnCeiling = side == Direction.DOWN;
+                        states.add((BlockState) method.invoke(item, new Placing(level, side, yaw, pitch, height)));
+                    }
+                }
+            }
+        }
+        return states;
+    }
+
+    /** The position in the list of the block's states. Those of the other block are negative and start at -1. */
+    private static String placedState(BlockState state, Block block) {
+        int position = state.getBlock().getStateDefinition().getPossibleStates().indexOf(state);
+        return String.valueOf(state.is(block) ? position : -1 - position);
+    }
+
+    /** The sounds of opening and closing, if a hand is enough for that. Otherwise null. */
+    private static String openSounds(Block block) throws ReflectiveOperationException {
+        var owner = block instanceof DoorBlock ? DoorBlock.class
+                : block instanceof TrapDoorBlock ? TrapDoorBlock.class
+                : block instanceof FenceGateBlock ? FenceGateBlock.class : null;
+        if (owner == null) {
+            return null;
+        }
+        var field = owner.getDeclaredField("type");
+        field.setAccessible(true);
+        var sounds = switch (field.get(block)) {
+            case WoodType type -> List.of(type.fenceGateOpen(), type.fenceGateClose());
+            case BlockSetType type when !type.canOpenByHand() -> null;
+            case BlockSetType type when owner == DoorBlock.class -> List.of(type.doorOpen(), type.doorClose());
+            case BlockSetType type -> List.of(type.trapdoorOpen(), type.trapdoorClose());
+            default -> throw new IllegalStateException("unknown type of " + block);
+        };
+        return sounds == null ? null : sounds.stream().map(Facts::id).toList().toString();
+    }
+
     /**
      * The parts of the six faces that stop light: 16 rows with 16 bits for every face. Null if no
      * face is covered only partially.
@@ -259,7 +509,7 @@ public class Facts {
         return (int) pixels;
     }
 
-    private static String block(Block block, Integer connections) {
+    private static String block(Block block, Integer connections) throws ReflectiveOperationException {
         var state = block.defaultBlockState();
         var sound = state.getSoundType();
         var entity = BuiltInRegistries.BLOCK_ENTITY_TYPE.stream().filter(type -> type.isValid(state)).findFirst();
@@ -272,6 +522,7 @@ public class Facts {
                 .add("entity_type", entity.map(BuiltInRegistries.BLOCK_ENTITY_TYPE::getId).orElse(null))
                 .add("falls", block instanceof FallingBlock)
                 .add("connections", connections)
+                .add("open_sounds", openSounds(block))
                 .add("sound_volume", sound.getVolume())
                 .add("sound_pitch", sound.getPitch())
                 .add("place_sound", id(sound.getPlaceSound()))
