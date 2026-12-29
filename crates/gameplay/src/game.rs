@@ -220,7 +220,7 @@ impl Game {
                 return;
             }
             // The network handles the first one.
-            Serverbound::KeepAlive { .. } | Serverbound::Ignored => return,
+            _ => return,
         };
         match moved {
             Ok(true) => {}

@@ -19,6 +19,8 @@ pub enum DecodeError {
     StringTooLong { max: usize },
     #[error("a string is not valid UTF-8")]
     InvalidUtf8,
+    #[error("a packet has an invalid {0}")]
+    InvalidValue(&'static str),
     #[error("unknown packet ID {0}")]
     UnknownPacket(i32),
     #[error("unknown intent {0}")]
@@ -49,6 +51,14 @@ impl<'a> Reader<'a> {
 
     pub fn u16(&mut self) -> Result<u16, DecodeError> {
         self.array().map(u16::from_be_bytes)
+    }
+
+    pub fn bool(&mut self) -> Result<bool, DecodeError> {
+        Ok(self.u8()? != 0)
+    }
+
+    pub fn i32(&mut self) -> Result<i32, DecodeError> {
+        self.array().map(i32::from_be_bytes)
     }
 
     pub fn i64(&mut self) -> Result<i64, DecodeError> {
@@ -110,7 +120,7 @@ impl<'a> Reader<'a> {
         usize::try_from(self.var_int()?).map_err(|_| DecodeError::NegativeLength)
     }
 
-    fn bytes(&mut self, count: usize) -> Result<&'a [u8], DecodeError> {
+    pub fn bytes(&mut self, count: usize) -> Result<&'a [u8], DecodeError> {
         let (bytes, rest) = self
             .0
             .split_at_checked(count)

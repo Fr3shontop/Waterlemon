@@ -3,16 +3,20 @@
 #![allow(clippy::expect_used)]
 
 use proptest::prelude::*;
+use uuid::Uuid;
 use uuid::uuid;
-use waterlemon_common::{ChunkPos, GameProfile, ProfileProperty, Rotation, Vec3};
+use waterlemon_common::{BlockPos, ChunkPos, GameProfile, ProfileProperty, Rotation, Vec3};
 use waterlemon_data::synchronized;
 use waterlemon_nbt::{Compound, Tag};
 use waterlemon_protocol::chunk::{
     BlockEntity, Chunk, Light, SECTION_BIOMES, SECTION_LIGHT_BYTES, Section, Values,
 };
 use waterlemon_protocol::configuration::{self, KnownPack};
-use waterlemon_protocol::play::{self, Clientbound, GameMode, Login, Movement, Serverbound};
-use waterlemon_protocol::text::Translation;
+use waterlemon_protocol::play::{
+    self, Click, ClickKind, Clientbound, DigAction, EntityData, ExpectedStack, GameMode, ItemStack,
+    Login, Movement, Serverbound, Swing, UseOn,
+};
+use waterlemon_protocol::text::{Text, Translation};
 use waterlemon_protocol::{DecodeError, EncodeError};
 
 const POSITION: Vec3 = Vec3 {
@@ -396,13 +400,7 @@ fn play_answers_are_decoded() {
         ("44", Serverbound::Ignored),
     ] {
         let packet = bytes(hex);
-        assert_eq!(Serverbound::decode(&packet), Ok(expected), "{hex}");
-        if !matches!(expected, Serverbound::Ignored) {
-            assert_eq!(
-                Serverbound::decode(&packet[..packet.len() - 1]),
-                Err(DecodeError::UnexpectedEnd)
-            );
-        }
+        assert_decoded(&packet, expected);
     }
     for id in [69, -1] {
         let packet = if id == 69 {
@@ -422,5 +420,480 @@ proptest! {
     fn arbitrary_packets_never_cause_a_panic(packet in prop::collection::vec(any::<u8>(), 0..80)) {
         let _ = configuration::Serverbound::decode(&packet);
         let _ = play::Serverbound::decode(&packet);
+    }
+}
+
+/// Checks that the packet is decoded and that no byte of it may be missing.
+fn assert_decoded(packet: &[u8], expected: Serverbound) {
+    let is_ignored = expected == Serverbound::Ignored;
+    assert_eq!(Serverbound::decode(packet), Ok(expected));
+    if !is_ignored {
+        for length in 0..packet.len() {
+            let result = Serverbound::decode(&packet[..length]);
+            assert_eq!(result, Err(DecodeError::UnexpectedEnd));
+        }
+    }
+}
+
+/// Packets that the official 26.3 classes have written.
+fn official(name: &str) -> &'static str {
+    let mut lines = include_str!("data/play.txt").lines();
+    let line = lines.find_map(|line| line.strip_prefix(name)?.strip_prefix(": "));
+    line.unwrap_or_else(|| panic!("no packet {name}"))
+}
+
+const BLOCK: BlockPos = BlockPos {
+    x: -3,
+    y: 70,
+    z: 1000,
+};
+const STONE: ItemStack = ItemStack {
+    item: 1,
+    count: 3,
+    damage: 0,
+};
+const PICKAXE: ItemStack = ItemStack {
+    item: 1047,
+    count: 1,
+    damage: 200,
+};
+
+#[test]
+fn actions_of_players_are_decoded() {
+    let dig = |action| Serverbound::Dig {
+        action,
+        block: BLOCK,
+        sequence: 9,
+    };
+    for (name, expected) in [
+        ("player_action START_DESTROY_BLOCK", dig(DigAction::Start)),
+        (
+            "player_action CHANGE_DESTROY_DIRECTION",
+            Serverbound::Ignored,
+        ),
+        ("player_action ABORT_DESTROY_BLOCK", dig(DigAction::Abort)),
+        ("player_action STOP_DESTROY_BLOCK", dig(DigAction::Stop)),
+        (
+            "player_action DROP_ALL_ITEMS",
+            Serverbound::Drop { whole_stack: true },
+        ),
+        (
+            "player_action DROP_ITEM",
+            Serverbound::Drop { whole_stack: false },
+        ),
+        ("player_action RELEASE_USE_ITEM", Serverbound::Ignored),
+        (
+            "player_action SWAP_ITEM_WITH_OFFHAND",
+            Serverbound::SwapHands,
+        ),
+        ("player_action STAB", Serverbound::Ignored),
+        (
+            "use_item_on",
+            Serverbound::UseOn(UseOn {
+                is_off_hand: true,
+                block: BLOCK,
+                side: 1,
+                cursor: Vec3 {
+                    x: 0.5,
+                    y: 0.25,
+                    z: 0.75,
+                },
+                sequence: 300,
+            }),
+        ),
+        ("use_item", Serverbound::Use { sequence: 5 }),
+        ("container_close", Serverbound::CloseContainer),
+        (
+            "creative_slot",
+            Serverbound::CreativeSlot {
+                slot: 36,
+                stack: Some(STONE),
+            },
+        ),
+        (
+            "creative_slot damaged",
+            Serverbound::CreativeSlot {
+                slot: -1,
+                stack: Some(PICKAXE),
+            },
+        ),
+        (
+            "creative_slot named",
+            Serverbound::CreativeSlot {
+                slot: 5,
+                stack: Some(ItemStack { count: 2, ..STONE }),
+            },
+        ),
+        (
+            "creative_slot empty",
+            Serverbound::CreativeSlot {
+                slot: 5,
+                stack: None,
+            },
+        ),
+        ("chat", Serverbound::Chat("hello".into())),
+        ("chat signed", Serverbound::Chat("hello".into())),
+        ("chat_command", Serverbound::ChatCommand("list".into())),
+        ("attack", Serverbound::Attack { entity: 300 }),
+        ("punch", Serverbound::Swing),
+        ("input", Serverbound::Sneak(true)),
+        ("input sprint", Serverbound::Sneak(false)),
+        ("respawn", Serverbound::Respawn),
+        ("stats", Serverbound::Ignored),
+        ("carried_item", Serverbound::HoldSlot(8)),
+        ("abilities", Serverbound::Fly(true)),
+        ("loaded", Serverbound::Ignored),
+        ("suggestion", Serverbound::Ignored),
+        ("pick_item", Serverbound::Ignored),
+    ] {
+        let packet = bytes(official(&format!("s {name}")));
+        assert_decoded(&packet, expected);
+    }
+}
+
+#[test]
+fn clicks_are_decoded() {
+    let packet = bytes(official("s container_click"));
+    let pickaxe = ExpectedStack {
+        item: PICKAXE.item,
+        count: 1,
+        components: 1,
+    };
+    let stone = ExpectedStack {
+        item: STONE.item,
+        count: 3,
+        components: 0,
+    };
+    assert_eq!(
+        Serverbound::decode(&packet),
+        Ok(Serverbound::Click(Click {
+            container: 0,
+            state: 7,
+            slot: 36,
+            button: 1,
+            kind: ClickKind::Drag,
+            changed: vec![(36, Some(pickaxe))],
+            cursor: Some(stone),
+        }))
+    );
+    assert!(ExpectedStack::matches(Some(pickaxe), Some(PICKAXE)));
+    assert!(ExpectedStack::matches(Some(stone), Some(STONE)));
+    assert!(!ExpectedStack::matches(Some(pickaxe), Some(STONE)));
+    assert!(!ExpectedStack::matches(None, Some(STONE)));
+
+    let packet = bytes(official("s container_click outside"));
+    let Ok(Serverbound::Click(click)) = Serverbound::decode(&packet) else {
+        panic!("not a click");
+    };
+    assert_eq!((click.slot, click.kind), (-999, ClickKind::Pickup));
+    assert_eq!((click.changed, click.cursor), (Vec::new(), None));
+}
+
+#[test]
+fn senseless_actions_are_rejected() {
+    let changed = |name: &str, index: usize, value: u8| {
+        let mut packet = bytes(official(name));
+        packet[index] = value;
+        Serverbound::decode(&packet)
+    };
+    let invalid = |name| Err(DecodeError::InvalidValue(name));
+    let action = "s player_action STAB";
+    assert_eq!(changed(action, 1, 9), invalid("action"));
+    assert_eq!(changed("s use_item_on", 10, 6), invalid("side"));
+    assert_eq!(changed("s container_click outside", 6, 7), invalid("click"));
+    // More changed slots than allowed: 129.
+    let mut packet = bytes(official("s container_click outside"));
+    packet.splice(7..8, [0x81, 1]);
+    assert_eq!(
+        Serverbound::decode(&packet),
+        Err(DecodeError::TooManyElements { max: 128 })
+    );
+    // The number of a change is never negative.
+    let mut packet = bytes(official(action));
+    packet.pop();
+    packet.extend([0xFF, 0xFF, 0xFF, 0xFF, 0x0F]);
+    assert_eq!(Serverbound::decode(&packet), invalid("sequence"));
+    // 256 items
+    let packet = [57, 0, 36, 0x80, 2, 1, 0, 0];
+    assert_eq!(Serverbound::decode(&packet), invalid("item count"));
+    let long = "a".repeat(257);
+    let packet = [&[9, 0x81, 2], long.as_bytes(), &[0; 30]].concat();
+    assert_eq!(
+        Serverbound::decode(&packet),
+        Err(DecodeError::StringTooLong { max: 256 })
+    );
+}
+
+#[test]
+fn packets_about_blocks_and_entities_match_vanilla() {
+    let uuid = Uuid::from_u128(0x0011_2233_4455_6677_8899_AABB_CCDD_EEFF);
+    let position = Vec3 {
+        x: 1.5,
+        y: -60.0,
+        z: 2.5,
+    };
+    let still = Vec3 {
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+    };
+    let rotation = Rotation {
+        yaw: 90.0,
+        pitch: -45.0,
+    };
+    let entity = 300;
+    let movement = Some([4096, -1, 300]);
+    let data = |data| vec![data];
+    let entity_data = [
+        (
+            "flags",
+            data(EntityData::Flags {
+                is_sneaking: true,
+                is_sprinting: false,
+            }),
+        ),
+        ("pose", data(EntityData::Pose { is_sneaking: true })),
+        ("item", data(EntityData::Item(PICKAXE))),
+        ("health", data(EntityData::Health(12.5))),
+        ("start_pos", data(EntityData::Start(BLOCK))),
+    ];
+    let mut packets: Vec<_> = entity_data
+        .iter()
+        .map(|(name, data)| {
+            let packet = Clientbound::EntityData { entity, data };
+            (format!("data {name}"), packet)
+        })
+        .collect();
+    let mut add = |name: &str, packet| packets.push((name.into(), packet));
+
+    add(
+        "block_ack",
+        Clientbound::AcknowledgeChanges { sequence: 300 },
+    );
+    let block = BLOCK;
+    add("block_update", Clientbound::BlockUpdate { block, state: 9 });
+    let dirt = BlockPos {
+        x: -15,
+        y: 66,
+        z: 995,
+    };
+    let bedrock = BlockPos {
+        x: -1,
+        y: 64,
+        z: 996,
+    };
+    let blocks = [(dirt, 10), (bedrock, 88)];
+    let update = Clientbound::SectionUpdate {
+        section: [-1, 4, 62],
+        blocks: &blocks,
+    };
+    add("section_update", update);
+    for (name, stage) in [
+        ("block_destruction", Some(7)),
+        ("block_destruction none", None),
+    ] {
+        let packet = Clientbound::BlockDestruction {
+            entity,
+            block,
+            stage,
+        };
+        add(name, packet);
+    }
+    add("level_event", Clientbound::BlockBroken { block, state: 9 });
+    let add_entity = |kind, motion, rotation, data| Clientbound::AddEntity {
+        entity,
+        uuid,
+        kind,
+        position,
+        motion,
+        rotation,
+        data,
+    };
+    let looking = Rotation {
+        yaw: 0.0,
+        pitch: 0.0,
+    };
+    add("add_entity still", add_entity(52, still, looking, 9));
+    let motion = |x, y, z| Clientbound::EntityMotion {
+        entity,
+        motion: Vec3 { x, y, z },
+    };
+    add("motion fast", motion(-4.5, 0.0, 9.25));
+    add("motion slow", motion(-0.5, 0.25, 0.75));
+    add("remove_entities", Clientbound::RemoveEntities(&[1, 300]));
+    let sync = Clientbound::SyncEntity {
+        entity,
+        position,
+        rotation,
+        on_ground: true,
+    };
+    add("position_sync", sync);
+    for (name, movement, rotation, on_ground) in [
+        ("move pos", movement, None, true),
+        ("move posrot", movement, Some(rotation), false),
+        ("move rot", None, Some(rotation), true),
+    ] {
+        let packet = Clientbound::MoveEntity {
+            entity,
+            movement,
+            rotation,
+            on_ground,
+        };
+        add(name, packet);
+    }
+    add("rotate_head", Clientbound::RotateHead { entity, yaw: 90.0 });
+    add("entity_event", Clientbound::Death { entity });
+    let slots = [(0, Some(STONE)), (5, None)];
+    let equipment = Clientbound::Equipment {
+        entity,
+        slots: &slots,
+    };
+    add("equipment", equipment);
+    let take = Clientbound::TakeItem {
+        item: entity,
+        collector: 7,
+        count: 3,
+    };
+    add("take_item", take);
+    for (name, swing) in [("swing", Swing::MainHand), ("swing off", Swing::OffHand)] {
+        add(name, Clientbound::Swing { entity, swing });
+    }
+    for (name, attacker) in [("damage", None), ("damage by", Some(7))] {
+        let packet = Clientbound::Damage {
+            entity,
+            kind: 10,
+            attacker,
+        };
+        add(name, packet);
+    }
+    let sound = Clientbound::BlockSound {
+        sound: 1605,
+        position,
+        volume: 1.0,
+        pitch: 0.8,
+    };
+    add("sound", sound);
+
+    for (name, packet) in packets {
+        let mut expected = official(&format!("c {name}")).to_owned();
+        if name == "sound" {
+            // The seed is always 0.
+            expected.replace_range(expected.len() - 2.., "00");
+        }
+        assert_eq!(hex(packet.encode()), expected, "{name}");
+    }
+
+    // This one has another direction for the head.
+    let motion = Vec3 {
+        x: 0.1,
+        y: 0.2,
+        z: -0.05,
+    };
+    let looking = Rotation {
+        yaw: 90.0,
+        pitch: -45.0,
+    };
+    let packet = add_entity(72, motion, looking, 0).encode();
+    let mut expected = bytes(official("c add_entity"));
+    let head = expected.len() - 2;
+    expected[head] = 0x40;
+    assert_eq!(packet.expect("a packet"), expected);
+}
+
+#[test]
+fn packets_about_the_own_player_match_vanilla() {
+    let player = Uuid::from_u128(0x0011_2233_4455_6677_8899_AABB_CCDD_EEFF);
+    let name = |name: &str| Text::literal(name);
+    let death = Text::translate("death.attack.fall", [name("Player_1")]);
+    let chat = Text::translate("chat.type.text", [name("Player_1"), name("hello")]);
+    let abilities = |game_mode, is_flying| Clientbound::Abilities {
+        game_mode,
+        is_flying,
+    };
+    let login = Login {
+        player_id: 0,
+        dimension: "minecraft:overworld",
+        dimension_type: 0,
+        max_players: 20,
+        view_distance: 10,
+        simulation_distance: 10,
+        hashed_seed: 0x1122_3344_5566_7788,
+        game_mode: GameMode::Survival,
+        is_flat: true,
+        portal_cooldown: 5,
+        sea_level: -63,
+        online_mode: true,
+    };
+    let slots = [None, Some(STONE), Some(PICKAXE)];
+    for (name, packet) in [
+        (
+            "health",
+            Clientbound::Health {
+                health: 12.5,
+                food: 20,
+            },
+        ),
+        (
+            "combat_kill",
+            Clientbound::Died {
+                player: 300,
+                message: &death,
+            },
+        ),
+        ("respawn", Clientbound::Respawn(&login)),
+        ("abilities creative", abilities(GameMode::Creative, false)),
+        ("abilities survival", abilities(GameMode::Survival, false)),
+        ("abilities flying", abilities(GameMode::Survival, true)),
+        ("game_mode", Clientbound::ChangeGameMode(GameMode::Creative)),
+        (
+            "container_content",
+            Clientbound::Inventory {
+                state: 300,
+                slots: &slots,
+                cursor: Some(STONE),
+            },
+        ),
+        (
+            "container_slot",
+            Clientbound::Slot {
+                state: 300,
+                slot: 36,
+                stack: Some(PICKAXE),
+            },
+        ),
+        ("cursor", Clientbound::Cursor(Some(STONE))),
+        ("held_slot", Clientbound::HeldSlot(4)),
+        ("system_chat", Clientbound::Message(&chat)),
+        ("info_remove", Clientbound::PlayerLeft(player)),
+        (
+            "info_mode",
+            Clientbound::PlayerGameMode {
+                player,
+                game_mode: GameMode::Creative,
+            },
+        ),
+        (
+            "spawn_position",
+            Clientbound::SpawnPosition {
+                dimension: "minecraft:overworld",
+                block: BLOCK,
+            },
+        ),
+    ] {
+        let packet = packet.encode().expect("a packet");
+        let expected = bytes(official(&format!("c {name}")));
+        // Vanilla has another order of the fields in a text.
+        let text = match name {
+            "combat_kill" => 3,
+            "system_chat" => 1,
+            _ => packet.len(),
+        };
+        assert_eq!(packet[..text], expected[..text], "{name}");
+        let read = |packet: &[u8]| {
+            let mut rest = &packet[text..];
+            let tag = (!rest.is_empty()).then(|| Tag::read(&mut rest, 10_000).expect("a text"));
+            (tag, rest.to_vec())
+        };
+        assert_eq!(read(&packet), read(&expected), "{name}");
     }
 }

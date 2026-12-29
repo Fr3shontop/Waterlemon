@@ -293,8 +293,8 @@ async fn unsupported_packets_and_long_mod_messages_are_ignored() {
     client.send(&message(2)).await;
     client.configure().await;
     client.send(&message(22)).await;
-    // A chat message and the end of a client tick.
-    client.send(b"\x09\x02hi\0\0\0\0").await;
+    // A new name for an item in an anvil and the end of a client tick.
+    client.send(b"\x31\x02hi").await;
     client.send(&[13]).await;
 
     assert_eq!(client.next().await[0], LOGIN);
