@@ -2,13 +2,17 @@
 
 #![allow(clippy::expect_used)]
 
+use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, LazyLock};
 
-use waterlemon_common::{BlockPos, ChunkPos};
+use tempfile::TempDir;
+use waterlemon_common::{BlockPos, ChunkPos, Random};
 use waterlemon_data::registries::ITEM;
-use waterlemon_world::{BlockState, Chunk, ChunkMap, Generator};
+use waterlemon_world::{BlockState, Chunk, ChunkMap, Generator, Storage};
 
+use crate::chunks::Chunks;
 use crate::item::Stack;
+use crate::world::World;
 
 /// The same everywhere.
 static FLAT: LazyLock<Arc<Chunk>> =
@@ -28,6 +32,39 @@ pub fn world(blocks: &[(BlockPos, &str)]) -> ChunkMap {
         map.set_block(*pos, state(name)).expect("a loaded chunk");
     }
     map
+}
+
+/// The world of [`world`] with everything that happens in it.
+pub struct TestWorld {
+    world: World,
+    _dir: TempDir,
+}
+
+impl TestWorld {
+    pub fn new(blocks: &[(BlockPos, &str)]) -> Self {
+        let dir = tempfile::tempdir().expect("a writable directory");
+        let (storage, level) = Storage::open(dir.path(), Generator::Flat).expect("a new world");
+        let mut chunks = Chunks::new(storage);
+        chunks.map = world(blocks);
+        Self {
+            world: World::new(chunks, level, Random::new(1)),
+            _dir: dir,
+        }
+    }
+}
+
+impl Deref for TestWorld {
+    type Target = World;
+
+    fn deref(&self) -> &World {
+        &self.world
+    }
+}
+
+impl DerefMut for TestWorld {
+    fn deref_mut(&mut self) -> &mut World {
+        &mut self.world
+    }
 }
 
 /// Reads a block with some of its properties, e.g. `oak_slab[type=top]`.

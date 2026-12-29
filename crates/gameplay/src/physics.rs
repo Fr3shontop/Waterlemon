@@ -62,7 +62,10 @@ pub fn distance_squared(body: &Aabb, point: Vec3) -> f64 {
 }
 
 /// The blocks that the box touches. Blocks that are not loaded are left out.
-pub fn blocks_in(map: &ChunkMap, area: &Aabb) -> impl Iterator<Item = (BlockPos, BlockState)> {
+pub fn blocks_in<'a>(
+    map: &'a ChunkMap,
+    area: &Aabb,
+) -> impl Iterator<Item = (BlockPos, BlockState)> + use<'a> {
     let corner = |values: [f64; 3]| BlockPos::from(Vec3::new(values[0], values[1], values[2]));
     let (min, max) = (corner(area.min), corner(area.max));
     (min.y..=max.y)
@@ -78,17 +81,16 @@ pub fn shape_at(pos: BlockPos, state: BlockState) -> impl Iterator<Item = Aabb> 
     boxes.map(move |part| moved(part, corner))
 }
 
-/// Everything in the area that stops entities.
-pub fn obstacles(map: &ChunkMap, area: &Aabb) -> Vec<Aabb> {
+/// Everything in the area that can stop entities, with its block.
+pub fn obstacles(map: &ChunkMap, area: &Aabb) -> impl Iterator<Item = (BlockState, Aabb)> {
     let below = Vec3::new(0.0, 1.0 - HIGHEST_BLOCK, 0.0);
     blocks_in(map, &stretched(area, below))
-        .flat_map(|(pos, state)| shape_at(pos, state))
-        .filter(|part| overlap(part, area))
-        .collect()
+        .flat_map(|(pos, state)| shape_at(pos, state).map(move |part| (state, part)))
+        .filter(|(_, part)| overlap(part, area))
 }
 
 pub fn is_free(map: &ChunkMap, body: &Aabb) -> bool {
-    obstacles(map, body).is_empty()
+    obstacles(map, body).next().is_none()
 }
 
 /// Whether there is something right below the box that carries it.
@@ -145,11 +147,18 @@ fn slide(body: &Aabb, obstacles: &[Aabb], way: Vec3) -> Vec3 {
 
 /// Returns how far an entity gets that wants to move by `way`. Like in vanilla,
 /// an entity on the ground climbs over everything up to the height `step`.
-pub fn walk(map: &ChunkMap, body: &Aabb, way: Vec3, step: f64, is_on_ground: bool) -> Vec3 {
+/// `obstacles` returns what is in its way in an area.
+pub fn walk(
+    obstacles: impl Fn(&Aabb) -> Vec<Aabb>,
+    body: &Aabb,
+    way: Vec3,
+    step: f64,
+    is_on_ground: bool,
+) -> Vec3 {
     if way == Vec3::ZERO {
         return way;
     }
-    let slid = slide(body, &obstacles(map, &stretched(body, way)), way);
+    let slid = slide(body, &obstacles(&stretched(body, way)), way);
     let lands = way.y < 0.0 && slid.y != way.y;
     let is_stopped = slid.x != way.x || slid.z != way.z;
     if step <= 0.0 || !is_stopped || !(lands || is_on_ground) {
@@ -161,7 +170,7 @@ pub fn walk(map: &ChunkMap, body: &Aabb, way: Vec3, step: f64, is_on_ground: boo
     let around = stretched(&ground, Vec3::new(way.x, step, way.z));
     // The ground itself is one of the obstacles.
     let around = grown(&around, Vec3::new(0.0, 1.0e-5, 0.0));
-    let obstacles = obstacles(map, &around);
+    let obstacles = obstacles(&around);
     let mut heights: Vec<_> = obstacles
         .iter()
         .flat_map(|obstacle| [obstacle.min[1], obstacle.max[1]])
@@ -222,6 +231,11 @@ mod tests {
         (-2..6)
             .flat_map(|x| (-2..3).map(move |z| (BlockPos::new(x, 0, z), name)))
             .collect()
+    }
+
+    fn walk(map: &ChunkMap, body: &Aabb, way: Vec3, step: f64, is_on_ground: bool) -> Vec3 {
+        let around = |area: &Aabb| obstacles(map, area).map(|(_, part)| part).collect();
+        super::walk(around, body, way, step, is_on_ground)
     }
 
     fn standing(x: f64, y: f64, z: f64) -> Aabb {

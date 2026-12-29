@@ -24,6 +24,10 @@ max = 100
 # Twice the distance means about four times as many chunks for every player.
 view_distance = 10
 
+# What players can do who join for the first time: "survival", "creative",
+# "adventure" without breaking blocks, or "spectator" without touching anything.
+game_mode = "survival"
+
 [world]
 # The directory of the world. It is created if it does not exist.
 # A relative path starts in the directory in which the server was started.

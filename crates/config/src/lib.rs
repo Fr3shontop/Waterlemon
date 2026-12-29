@@ -57,6 +57,9 @@ pub struct Players {
     /// How far players see, in chunks. The limits are those of vanilla.
     #[serde(deserialize_with = "number::<_, _, 2, 32>")]
     pub view_distance: u8,
+
+    /// Only for players who join for the first time.
+    pub game_mode: GameMode,
 }
 
 impl Default for Players {
@@ -64,8 +67,19 @@ impl Default for Players {
         Self {
             max: 100,
             view_distance: 10,
+            game_mode: GameMode::Survival,
         }
     }
+}
+
+/// What a player can do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GameMode {
+    Survival,
+    Creative,
+    Adventure,
+    Spectator,
 }
 
 /// The `[world]` section.

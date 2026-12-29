@@ -41,6 +41,7 @@ The first start creates `server.toml` in the current directory. The file is the 
 | `network.online_mode` | `true` | whether Mojang must confirm the account of every player |
 | `players.max` | `100` | how many players can play at the same time |
 | `players.view_distance` | `10` | how far players see, in chunks |
+| `players.game_mode` | `"survival"` | what new players can do: `"survival"`, `"creative"`, `"adventure"` or `"spectator"` |
 | `world.directory` | `"world"` | where the world is saved |
 | `world.generator` | `"terrain"` | how a new world looks: `"terrain"` or `"flat"` |
 | `world.seed` | `""` | a number or text for the terrain of a new world, empty for a random one |

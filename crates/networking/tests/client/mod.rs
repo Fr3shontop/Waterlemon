@@ -15,6 +15,7 @@ use uuid::{Uuid, uuid};
 use waterlemon_gameplay::{GameThread, NewPlayer};
 use waterlemon_networking::{Authentication, Server, Settings};
 use waterlemon_protocol::encryption::{Decryptor, Encryptor};
+use waterlemon_protocol::play::GameMode;
 use waterlemon_protocol::status::{Players, ServerStatus, Version};
 use waterlemon_protocol::{compression, frame};
 use waterlemon_world::{Generator, Storage};
@@ -49,6 +50,7 @@ impl Game {
             view_distance: 2,
             max_players: 20,
             online_mode: false,
+            game_mode: GameMode::Survival,
         };
         let (thread, players) = GameThread::start(storage, level, settings).expect("a thread");
         let game = Self {

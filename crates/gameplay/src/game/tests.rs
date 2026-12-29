@@ -11,12 +11,17 @@ use proptest::{collection, num, option};
 use tempfile::TempDir;
 use tokio::sync::mpsc::{Sender, channel};
 use uuid::Uuid;
-use waterlemon_common::GameProfile;
-use waterlemon_protocol::play::Movement;
+use waterlemon_common::{Direction, GameProfile};
+use waterlemon_protocol::play::{DigAction, GameMode, Movement, UseOn};
 use waterlemon_world::BlockState;
 
 use super::*;
 use crate::MAX_WAITING_TICKS;
+use crate::entities::Kind;
+use crate::testing::{stack, state};
+
+mod digging;
+mod placing;
 
 /// The client gets one more chunk in every direction.
 const VIEW_DISTANCE: u8 = 1;
@@ -56,6 +61,7 @@ impl World {
             view_distance: VIEW_DISTANCE,
             max_players: 20,
             online_mode: false,
+            game_mode: GameMode::Survival,
         };
         let (link, joins) = channel(8);
         Self {
@@ -111,6 +117,55 @@ impl World {
         client.speed = Some(64.0);
         self.run(&mut client, |client| client.chunks().len() == VISIBLE);
         client
+    }
+
+    /// Lets a player join who can move and has nothing to read yet. The ID of
+    /// the first one is 1.
+    fn enter(&mut self, number: u128) -> Client {
+        let mut client = self.join(number);
+        client.stand();
+        self.game.tick();
+        client.receive();
+        client.received.clear();
+        client
+    }
+
+    fn ticks(&mut self, count: usize) {
+        for _ in 0..count {
+            self.game.tick();
+        }
+    }
+
+    fn player(&mut self, id: i32) -> &mut Player {
+        self.game.players.get_mut(&id).expect("a player")
+    }
+
+    /// Gives a player something to hold.
+    fn hold(&mut self, id: i32, name: &str, count: u8) {
+        *self.player(id).inventory.hand_mut(false) = Some(stack(name, count));
+    }
+
+    fn held(&mut self, id: i32) -> Option<(&'static str, u8)> {
+        let held = self.player(id).inventory.hand(false);
+        held.map(|stack| (&stack.name()["minecraft:".len()..], stack.count))
+    }
+
+    fn block(&self, pos: BlockPos) -> BlockState {
+        self.game.world.block(pos)
+    }
+
+    fn set(&mut self, pos: BlockPos, name: &str) {
+        assert!(self.game.world.change_block(pos, state(name)));
+    }
+
+    /// The names and numbers of the items on the ground.
+    fn items(&self) -> Vec<(&'static str, u8)> {
+        let entities = self.game.world.entities.values();
+        let items = entities.filter_map(|entity| match &entity.kind {
+            Kind::Item { stack, .. } => Some((&stack.name()["minecraft:".len()..], stack.count)),
+            Kind::FallingBlock { .. } => None,
+        });
+        items.collect()
     }
 }
 
@@ -269,16 +324,16 @@ fn walking_into_another_chunk_moves_the_view() {
 fn chunks_are_unloaded_when_nobody_needs_them() {
     let (mut world, _dir) = World::new();
     let client = world.join(1);
-    assert_eq!(world.game.chunks.map.len(), LOADED);
+    assert_eq!(world.game.world.chunks.map.len(), LOADED);
 
     drop(client);
     world.game.tick();
     assert!(world.game.players.is_empty());
-    assert_eq!(world.game.chunks.map.len(), LOADED);
+    assert_eq!(world.game.world.chunks.map.len(), LOADED);
     for _ in 0..220 {
         world.game.tick();
     }
-    assert!(world.game.chunks.map.is_empty());
+    assert!(world.game.world.chunks.map.is_empty());
 
     // They come back from the disk.
     let client = world.join(2);
@@ -290,15 +345,20 @@ fn changes_survive_unloading() {
     let (mut world, _dir) = World::new();
     let client = world.join(1);
     let block = BlockPos { x: 3, y: 0, z: -9 };
-    world.game.chunks.map.set_block(block, BlockState::STONE);
+    world
+        .game
+        .world
+        .chunks
+        .map
+        .set_block(block, BlockState::STONE);
     drop(client);
     for _ in 0..230 {
         world.game.tick();
     }
-    assert!(world.game.chunks.map.is_empty());
+    assert!(world.game.world.chunks.map.is_empty());
 
     let _client = world.join(2);
-    let map = &world.game.chunks.map;
+    let map = &world.game.world.chunks.map;
     assert_eq!(map.block(block), Some(BlockState::STONE));
 }
 
@@ -307,16 +367,21 @@ fn world_is_saved_after_a_panic() {
     let (mut world, dir) = World::new();
     let _client = world.join(1);
     let block = BlockPos { x: 3, y: 0, z: -9 };
-    world.game.chunks.map.set_block(block, BlockState::STONE);
+    world
+        .game
+        .world
+        .chunks
+        .map
+        .set_block(block, BlockState::STONE);
     // The next tick overflows.
-    world.game.ticks = i64::MAX;
+    world.game.world.ticks = i64::MAX;
     let (_running, stop) = std::sync::mpsc::channel();
     let result = crate::run(world.game, &stop);
     assert!(matches!(result, Err(crate::GameError::Panic)));
 
     let mut world = World::open(dir.path());
     world.join(1);
-    let map = &world.game.chunks.map;
+    let map = &world.game.world.chunks.map;
     assert_eq!(map.block(block), Some(BlockState::STONE));
 }
 
@@ -340,16 +405,16 @@ fn chunk_stays_loaded_as_long_as_one_player_needs_it() {
         world.game.tick();
         second.receive();
     }
-    assert_eq!(world.game.chunks.map.len(), LOADED);
+    assert_eq!(world.game.world.chunks.map.len(), LOADED);
 }
 
 #[test]
 fn changed_blocks_survive_a_restart() {
     let (mut world, dir) = World::new();
     let _client = world.join(1);
-    let time = world.game.level.time;
+    let time = world.game.world.level.time;
     let block = BlockPos { x: 3, y: 0, z: -9 };
-    let map = &mut world.game.chunks.map;
+    let map = &mut world.game.world.chunks.map;
     assert_eq!(
         map.set_block(block, BlockState::STONE),
         Some(BlockState::AIR)
@@ -357,9 +422,9 @@ fn changed_blocks_survive_a_restart() {
     world.game.close().expect("a working disk");
 
     let mut world = World::open(dir.path());
-    assert_eq!(world.game.level.time, time);
+    assert_eq!(world.game.world.level.time, time);
     world.join(1);
-    let map = &world.game.chunks.map;
+    let map = &world.game.world.chunks.map;
     assert_eq!(map.block(block), Some(BlockState::STONE));
 }
 
@@ -367,20 +432,20 @@ fn changed_blocks_survive_a_restart() {
 fn changes_are_saved_from_time_to_time() {
     let (mut world, dir) = World::new();
     let mut client = world.join(1);
-    let map = &mut world.game.chunks.map;
+    let map = &mut world.game.world.chunks.map;
     map.set_block(SPAWN, BlockState::STONE);
     for _ in 0..SAVE_INTERVAL {
         world.game.tick();
         client.receive();
     }
-    assert_eq!(world.game.chunks.map.unsaved().count(), 0);
+    assert_eq!(world.game.world.chunks.map.unsaved().count(), 0);
 
     // Not closed, like after a crash.
     drop(world);
     let mut world = World::open(dir.path());
-    assert!(world.game.level.time >= SAVE_INTERVAL);
+    assert!(world.game.world.level.time >= SAVE_INTERVAL);
     world.join(1);
-    let map = &world.game.chunks.map;
+    let map = &world.game.world.chunks.map;
     assert_eq!(map.block(SPAWN), Some(BlockState::STONE));
 }
 
@@ -406,6 +471,50 @@ fn positions_that_are_not_numbers_end_the_session() {
 }
 
 #[test]
+fn players_cannot_float_in_the_air() {
+    for (game_mode, stays) in [(GameMode::Survival, false), (GameMode::Creative, true)] {
+        let (mut world, _dir) = World::new();
+        let mut client = world.enter(1);
+        world.player(1).game_mode = game_mode;
+        let ticks = (0..90).take_while(|x| {
+            let position = Vec3::new(f64::from(*x) / 100.0, -58.0, 0.5);
+            client.send(Serverbound::Move(Movement {
+                position: Some(position),
+                rotation: None,
+            }));
+            world.game.tick();
+            client.receive();
+            client.reason_to_leave().is_none()
+        });
+        assert_eq!(ticks.count(), if stays { 90 } else { 80 });
+        let reason = client.reason_to_leave();
+        assert_eq!(reason, (!stays).then_some(FLYING));
+        assert_eq!(world.game.players.len(), usize::from(stays));
+    }
+}
+
+#[test]
+fn way_through_a_wall_ends_in_front_of_it() {
+    let (mut world, _dir) = World::new();
+    let mut client = world.enter(1);
+    for y in [-60, -59] {
+        world.set(BlockPos { x: 1, y, z: 0 }, "stone");
+    }
+    client.walk_to(2.5, 0.5);
+    world.game.tick();
+    client.receive();
+    let back = Clientbound::PlayerPosition {
+        teleport_id: 2,
+        position: Vec3::new(0.5, -60.0, 0.5),
+        rotation: Rotation {
+            yaw: 0.0,
+            pitch: 0.0,
+        },
+    };
+    assert!(client.find(&back).is_some());
+}
+
+#[test]
 fn player_who_does_not_read_is_removed() {
     let (mut world, _dir) = World::new();
     let _client = world.join(1);
@@ -420,12 +529,12 @@ fn time_goes_on_and_is_corrected_every_second() {
     let (mut world, _dir) = World::new();
     let mut client = world.join(1);
     client.received.clear();
-    let time = world.game.level.time;
+    let time = world.game.world.level.time;
     for _ in 0..TIME_INTERVAL {
         world.game.tick();
     }
     client.receive();
-    assert_eq!(world.game.level.time, time + TIME_INTERVAL);
+    assert_eq!(world.game.world.level.time, time + TIME_INTERVAL);
     let set_time = 115;
     assert!(client.has_packet(set_time));
 }

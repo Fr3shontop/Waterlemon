@@ -17,6 +17,7 @@ use waterlemon_common::TARGET_VERSION;
 use waterlemon_config::{Config, ConfigError, LogLevel};
 use waterlemon_gameplay::{GameError, GameThread, NewPlayer};
 use waterlemon_networking::{Authentication, BindError, Server, Settings};
+use waterlemon_protocol::play::GameMode;
 use waterlemon_protocol::status::{Players, ServerStatus, Version};
 use waterlemon_world::{Generator, Level, Storage, StorageError};
 
@@ -101,6 +102,7 @@ fn run(config_path: Option<&Path>) -> Result<(), ServerError> {
         view_distance: config.players.view_distance,
         max_players: config.players.max,
         online_mode: config.network.online_mode,
+        game_mode: game_mode(config.players.game_mode),
     };
     let (game, players) = GameThread::start(storage, level, settings)?;
     let served = Runtime::new()
@@ -132,6 +134,15 @@ fn open_world(config: &waterlemon_config::World) -> Result<(Storage, Level), Ser
     let path = config.directory.display();
     info!(%path, generator = ?level.generator, "world opened");
     Ok((storage, level))
+}
+
+fn game_mode(game_mode: waterlemon_config::GameMode) -> GameMode {
+    match game_mode {
+        waterlemon_config::GameMode::Survival => GameMode::Survival,
+        waterlemon_config::GameMode::Creative => GameMode::Creative,
+        waterlemon_config::GameMode::Adventure => GameMode::Adventure,
+        waterlemon_config::GameMode::Spectator => GameMode::Spectator,
+    }
 }
 
 fn authentication(online_mode: bool) -> Result<Authentication, KeyError> {

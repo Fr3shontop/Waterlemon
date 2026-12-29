@@ -4,20 +4,24 @@
 //! and tells the players about it. Nothing in this thread waits for the network
 //! or the disk.
 
+mod blocks;
 mod chunk_packet;
 mod chunks;
+mod drops;
+mod entities;
 mod game;
 #[allow(dead_code)]
 mod inventory;
 #[allow(dead_code)]
 mod item;
 mod movement;
-#[allow(dead_code)]
 mod physics;
+mod placement;
 mod player;
 #[cfg(test)]
 mod testing;
 mod view;
+mod world;
 
 use std::convert::Infallible;
 use std::io;
@@ -31,8 +35,8 @@ use tokio::sync::mpsc;
 use tracing::warn;
 use waterlemon_common::{ChunkPos, GameProfile};
 use waterlemon_protocol::EncodeError;
-use waterlemon_protocol::play::{Clientbound, Serverbound};
-use waterlemon_world::{Chunk, Level, Storage, StorageError};
+use waterlemon_protocol::play::{Clientbound, GameMode, Serverbound};
+use waterlemon_world::{Chunk, Dimension, Level, Storage, StorageError};
 
 use crate::chunk_packet::encode_chunk;
 use crate::game::Game;
@@ -41,6 +45,8 @@ use crate::game::Game;
 const TICK: Duration = Duration::from_millis(50);
 /// After a longer delay, the missed ticks are skipped.
 const MAX_DELAY: Duration = Duration::from_secs(2);
+/// The only dimension of the server.
+const DIMENSION: Dimension = Dimension::OVERWORLD;
 /// Players that wait for the next tick to join.
 const MAX_JOINING: usize = 64;
 
@@ -60,6 +66,8 @@ pub struct Settings {
     pub max_players: u16,
     /// Whether Mojang confirmed the players.
     pub online_mode: bool,
+    /// For players who join for the first time.
+    pub game_mode: GameMode,
 }
 
 /// A player who wants to join.

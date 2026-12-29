@@ -1,52 +1,51 @@
 //! What happens in every tick.
 
+mod digging;
+mod placing;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use tokio::sync::mpsc::Receiver;
 use tokio::sync::mpsc::error::TryRecvError;
 use tracing::{debug, info};
-use waterlemon_common::{BlockPos, ChunkPos, GameProfile, Rotation, Vec3};
-use waterlemon_protocol::play::{Clientbound, GameMode, Login, Serverbound};
-use waterlemon_world::{Chunk, Dimension, Generator, HeightMap, Level, Storage, StorageError};
+use waterlemon_common::{BlockPos, ChunkPos, GameProfile, Random, Rotation, Vec3};
+use waterlemon_protocol::play::{Clientbound, Login, Serverbound};
+use waterlemon_world::{Chunk, Generator, HeightMap, Level, Storage, StorageError};
 
 use crate::chunks::{Chunks, Request};
-use crate::movement::{InvalidMovement, PlayerPosition};
+use crate::movement::{InvalidMovement, PlayerPosition, Step};
 use crate::player::{Player, encode};
 use crate::view::{at_offset, nearest_first};
-use crate::{ChunkBatch, MAX_WAITING_PACKETS, NewPlayer, Outgoing, Settings};
+use crate::world::World;
+use crate::{ChunkBatch, DIMENSION, MAX_WAITING_PACKETS, NewPlayer, Outgoing, Settings};
+pub use digging::Digging;
 
 /// The client counts the time by itself, this only corrects it.
 const TIME_INTERVAL: i64 = 20;
 /// How often everything that changed is saved, in ticks. A crash of the
 /// computer loses at most this much.
 const SAVE_INTERVAL: i64 = 1200;
-/// Nothing can hurt players yet and they cannot change blocks. The client does
-/// not even offer to break them in this mode.
-const GAME_MODE: GameMode = GameMode::Adventure;
-const DIMENSION: Dimension = Dimension::OVERWORLD;
 
 const INVALID_MOVEMENT: &str = "multiplayer.disconnect.invalid_player_movement";
+const FLYING: &str = "multiplayer.disconnect.flying";
 const DUPLICATE_LOGIN: &str = "multiplayer.disconnect.duplicate_login";
 
 /// The world and everything in it.
 pub struct Game {
     settings: Settings,
-    level: Level,
-    chunks: Chunks,
+    world: World,
     joins: Receiver<NewPlayer>,
     /// Players whose first chunk is not loaded yet.
     arriving: Vec<NewPlayer>,
     /// By the ID of their entity.
     players: BTreeMap<i32, Player>,
-    last_id: i32,
     /// How far the chunks reach that players get. The client only shows a chunk
     /// when it has all chunks around it, so this is one more than it shows.
     sent_radius: u8,
     /// The chunks around a player that have to be loaded, starting with the
     /// nearest. Again one more, because light needs all neighbours.
     around: Vec<ChunkPos>,
-    ticks: i64,
 }
 
 impl Game {
@@ -61,30 +60,29 @@ impl Game {
             sent_radius,
             around: nearest_first(sent_radius.saturating_add(1)),
             settings,
-            level,
-            chunks: Chunks::new(storage),
+            world: World::new(Chunks::new(storage), level, Random::unpredictable()),
             joins,
             arriving: Vec::new(),
             players: BTreeMap::new(),
-            last_id: 0,
-            ticks: 0,
         }
     }
 
     pub fn tick(&mut self) {
-        self.ticks += 1;
-        self.level.time += 1;
-        self.level.day_time += 1;
+        self.world.level.time += 1;
+        self.world.level.day_time += 1;
         self.accept_players();
         self.receive_packets();
-        self.chunks.tick(self.level.time);
+        self.world.chunks.tick(self.world.level.time);
+        self.world.tick();
+        self.tick_players();
+        self.send_changes();
         self.update_views();
-        if self.level.time % TIME_INTERVAL == 0 {
+        if self.world.level.time % TIME_INTERVAL == 0 {
             let time = self.time_packet();
             self.broadcast(&time);
         }
-        if self.ticks % SAVE_INTERVAL == 0 {
-            self.chunks.save_all(&self.level);
+        if self.world.ticks % SAVE_INTERVAL == 0 {
+            self.world.chunks.save_all(&self.world.level);
         }
         self.flush();
     }
@@ -92,30 +90,32 @@ impl Game {
     /// Saves everything.
     pub fn close(self) -> Result<(), StorageError> {
         info!("saving the world");
-        self.chunks.close(&self.level)
+        self.world.chunks.close(&self.world.level)
     }
 
     /// Lets the waiting players in as soon as they have a place to stand on.
     fn accept_players(&mut self) {
         while let Ok(player) = self.joins.try_recv() {
-            self.chunks.need(self.level.spawn.into(), &[HERE]);
+            self.world
+                .chunks
+                .need(self.world.level.spawn.into(), &[HERE]);
             self.arriving.push(player);
         }
         if self.arriving.is_empty() {
             return;
         }
-        let spawn = ChunkPos::from(self.level.spawn);
-        let state = self.chunks.request(spawn);
+        let spawn = ChunkPos::from(self.world.level.spawn);
+        let state = self.world.chunks.request(spawn);
         if matches!(state, Request::Waiting | Request::Rejected) {
             return;
         }
-        let chunk = self.chunks.map.get(spawn).map(|(chunk, _)| chunk);
-        let place = chunk.map_or(self.level.spawn, |chunk| {
-            place_to_stand(chunk, self.level.spawn)
+        let chunk = self.world.chunks.map.get(spawn).map(|(chunk, _)| chunk);
+        let place = chunk.map_or(self.world.level.spawn, |chunk| {
+            place_to_stand(chunk, self.world.level.spawn)
         });
         for player in std::mem::take(&mut self.arriving) {
             self.add_player(player, place);
-            self.chunks.release(spawn, &[HERE]);
+            self.world.chunks.release(spawn, &[HERE]);
         }
     }
 
@@ -129,8 +129,7 @@ impl Game {
             self.disconnect(id, DUPLICATE_LOGIN);
         }
 
-        self.last_id = self.last_id.wrapping_add(1);
-        let id = self.last_id;
+        let id = self.world.next_id();
         let position = Vec3 {
             x: f64::from(place.x) + 0.5,
             y: place.y.into(),
@@ -141,7 +140,8 @@ impl Game {
             pitch: 0.0,
         };
         let position = PlayerPosition::new(position, rotation);
-        let mut player = Player::new(new, position, self.sent_radius);
+        let game_mode = self.settings.game_mode;
+        let mut player = Player::new(new, position, self.sent_radius, game_mode);
         let GameProfile { name, id: uuid, .. } = &player.profile;
         info!(player = name, id = %uuid, "joined");
 
@@ -153,10 +153,10 @@ impl Game {
             view_distance: self.settings.view_distance,
             simulation_distance: self.settings.view_distance,
             hashed_seed: 0,
-            game_mode: GAME_MODE,
-            is_flat: self.level.generator == Generator::Flat,
+            game_mode,
+            is_flat: self.world.level.generator == Generator::Flat,
             portal_cooldown: 0,
-            sea_level: self.level.generator.sea_level(),
+            sea_level: self.world.level.generator.sea_level(),
             online_mode: self.settings.online_mode,
         }));
         let teleport = player.position.teleport();
@@ -164,12 +164,12 @@ impl Game {
         let profile = player.profile.clone();
         player.send(&Clientbound::PlayerInfo {
             profile: &profile,
-            game_mode: GAME_MODE,
+            game_mode,
         });
         player.send(&self.time_packet());
         player.send(&Clientbound::ChunksLoadStart);
         player.send(&Clientbound::ChunkCenter(player.view.center()));
-        self.chunks.need(player.view.center(), &self.around);
+        self.world.chunks.need(player.view.center(), &self.around);
         self.players.insert(id, player);
     }
 
@@ -184,8 +184,11 @@ impl Game {
     }
 
     fn remove_player(&mut self, id: i32) {
+        self.stop_digging(id);
         if let Some(player) = self.players.remove(&id) {
-            self.chunks.release(player.view.center(), &self.around);
+            self.world
+                .chunks
+                .release(player.view.center(), &self.around);
         }
     }
 
@@ -210,21 +213,32 @@ impl Game {
         let Some(player) = self.players.get_mut(&id) else {
             return;
         };
+        let map = &self.world.chunks.map;
+        let game_mode = player.game_mode;
         let moved = match packet {
-            Serverbound::AcceptTeleport { id, movement } => {
-                player.position.confirm_teleport(id, movement)
-            }
-            Serverbound::Move(movement) => player.position.apply(movement),
+            Serverbound::AcceptTeleport { id, movement } => player
+                .position
+                .confirm_teleport(id, movement, map, game_mode),
+            Serverbound::Move(movement) => player.position.apply(movement, map, game_mode),
             Serverbound::ChunkBatchReceived { chunks_per_tick } => {
-                player.batches.confirmed(chunks_per_tick);
+                return player.batches.confirmed(chunks_per_tick);
+            }
+            Serverbound::Dig {
+                action,
+                block,
+                sequence,
+            } => return self.dig(id, action, block, sequence),
+            Serverbound::UseOn(action) => return self.use_on(id, action),
+            Serverbound::Sneak(is_sneaking) => {
+                player.is_sneaking = is_sneaking;
                 return;
             }
             // The network handles the first one.
             _ => return,
         };
         match moved {
-            Ok(true) => {}
-            Ok(false) => {
+            Ok(Step::Done | Step::Landed(_)) => {}
+            Ok(Step::Rejected) => {
                 let teleport = player.position.teleport();
                 player.send(&teleport);
             }
@@ -240,9 +254,74 @@ impl Game {
                 player.send(&Clientbound::ForgetChunk(outside));
             }
             player.is_loading = true;
-            self.chunks.need(to, &self.around);
-            self.chunks.release(from, &self.around);
+            self.world.chunks.need(to, &self.around);
+            self.world.chunks.release(from, &self.around);
         }
+    }
+
+    fn tick_players(&mut self) {
+        let ids: Vec<_> = self.players.keys().copied().collect();
+        for id in ids {
+            self.keep_digging(id);
+            if let Some(player) = self.players.get_mut(&id) {
+                player.position.tick();
+                if player.position.floats_too_long() {
+                    self.disconnect(id, FLYING);
+                }
+            }
+        }
+    }
+
+    /// Tells the players what has changed in the world in this tick.
+    fn send_changes(&mut self) {
+        for (chunk, blocks) in self.world.take_changed() {
+            let packets = self.block_updates(chunk, blocks);
+            for player in self.players.values_mut() {
+                if player.view.has(chunk) {
+                    for packet in &packets {
+                        player.send_encoded(Arc::clone(packet));
+                    }
+                }
+            }
+        }
+        for effect in self.world.take_effects() {
+            for (id, player) in &mut self.players {
+                if Some(*id) != effect.except && player.view.has(effect.chunk) {
+                    player.send_encoded(Arc::clone(&effect.packet));
+                }
+            }
+        }
+        for player in self.players.values_mut() {
+            // The client forgets what it has shown in advance, so it must know
+            // the real blocks before.
+            if let Some(sequence) = player.handled_action.take() {
+                player.send(&Clientbound::AcknowledgeChanges { sequence });
+            }
+        }
+    }
+
+    /// The packets with the present state of some blocks of a chunk.
+    fn block_updates(
+        &self,
+        chunk: ChunkPos,
+        blocks: impl IntoIterator<Item = BlockPos>,
+    ) -> Vec<Arc<[u8]>> {
+        let mut sections: BTreeMap<i32, Vec<(BlockPos, u16)>> = BTreeMap::new();
+        for pos in blocks {
+            let state = self.world.block(pos).id();
+            sections.entry(pos.y >> 4).or_default().push((pos, state));
+        }
+        let packets = sections.iter().map(|(y, blocks)| match &blocks[..] {
+            [(block, state)] => encode(&Clientbound::BlockUpdate {
+                block: *block,
+                state: *state,
+            }),
+            blocks => encode(&Clientbound::SectionUpdate {
+                section: [chunk.x, *y, chunk.z],
+                blocks,
+            }),
+        });
+        packets.flatten().collect()
     }
 
     /// Loads the chunks around the players and sends those that are ready.
@@ -252,7 +331,7 @@ impl Game {
             if player.is_loading {
                 player.is_loading = false;
                 for offset in &self.around {
-                    match self.chunks.request(at_offset(center, *offset)) {
+                    match self.world.chunks.request(at_offset(center, *offset)) {
                         Request::Loaded => {}
                         Request::Waiting | Request::Failed => player.is_loading = true,
                         Request::Rejected => {
@@ -266,7 +345,7 @@ impl Game {
             if allowed == 0 || player.view.is_complete() {
                 continue;
             }
-            let map = &self.chunks.map;
+            let map = &self.world.chunks.map;
             let chunks: Vec<_> = player
                 .view
                 .take_missing(&self.around, allowed, |pos| map.is_surrounded(pos))
@@ -282,9 +361,9 @@ impl Game {
 
     fn time_packet(&self) -> Clientbound<'static> {
         Clientbound::SetTime {
-            game_time: self.level.time,
+            game_time: self.world.level.time,
             clock: DIMENSION.clock_id,
-            clock_time: self.level.day_time,
+            clock_time: self.world.level.day_time,
         }
     }
 

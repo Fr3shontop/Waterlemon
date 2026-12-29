@@ -5,7 +5,9 @@ use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use waterlemon_config::{Config, Generator, LogLevel, Logging, Network, Players, Status, World};
+use waterlemon_config::{
+    Config, GameMode, Generator, LogLevel, Logging, Network, Players, Status, World,
+};
 
 /// Writes a test configuration file and returns its path.
 fn config_file(name: &str, content: &[u8]) -> PathBuf {
@@ -57,6 +59,7 @@ fn every_setting_of_the_created_file_can_be_changed() {
         ("online_mode = true", "online_mode = false"),
         ("max = 100", "max = 5"),
         ("view_distance = 10", "view_distance = 32"),
+        (r#"game_mode = "survival""#, r#"game_mode = "creative""#),
         (r#"directory = "world""#, r"directory = 'C:\my\world'"),
         (r#"generator = "terrain""#, r#"generator = "flat""#),
         (r#"seed = """#, "seed = -7"),
@@ -74,6 +77,7 @@ fn every_setting_of_the_created_file_can_be_changed() {
         players: Players {
             max: 5,
             view_distance: 32,
+            game_mode: GameMode::Creative,
         },
         world: World {
             directory: r"C:\my\world".into(),
@@ -132,6 +136,7 @@ fn omitted_settings_use_defaults() {
     );
     assert_eq!(config.players.max, 100);
     assert_eq!(config.players.view_distance, 10);
+    assert_eq!(config.players.game_mode, GameMode::Survival);
     assert_eq!(config.world.directory, Path::new("world"));
     assert_eq!(config.world.generator, Generator::Terrain);
     assert_eq!(config.world.seed, None);
@@ -186,6 +191,11 @@ fn invalid_settings_are_rejected_with_location_and_reason() {
             "players_key",
             "[players]\nmx = 1\n".into(),
             ["line 2", "mx"],
+        ),
+        (
+            "game_mode",
+            "[players]\ngame_mode = \"hardcore\"\n".into(),
+            ["line 2", "spectator"],
         ),
         ("world_key", "[world]\nsed = 1\n".into(), ["line 2", "sed"]),
         (

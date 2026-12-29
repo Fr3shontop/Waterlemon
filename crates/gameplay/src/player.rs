@@ -4,12 +4,15 @@ use std::sync::Arc;
 
 use tokio::sync::mpsc::{Receiver, Sender};
 use tracing::error;
-use waterlemon_common::GameProfile;
-use waterlemon_protocol::play::{Clientbound, Serverbound};
+use waterlemon_common::{BlockPos, GameProfile, Vec3};
+use waterlemon_data::Aabb;
+use waterlemon_protocol::play::{Clientbound, GameMode, Serverbound};
 
-use crate::movement::PlayerPosition;
+use crate::game::Digging;
+use crate::inventory::Inventory;
+use crate::movement::{PlayerPosition, SNEAKING_HEIGHT, WIDTH};
 use crate::view::ChunkView;
-use crate::{NewPlayer, Outgoing};
+use crate::{NewPlayer, Outgoing, physics};
 
 /// Chunks in the first group, before the client tells how many it can handle.
 /// The same as in vanilla.
@@ -29,10 +32,25 @@ pub struct Player {
     /// Not all chunks around the player are loaded.
     pub is_loading: bool,
     pub batches: Batches,
+    pub game_mode: GameMode,
+    pub is_sneaking: bool,
+    pub inventory: Inventory,
+    /// The block that the player breaks at the moment
+    pub digging: Option<Digging>,
+    /// A block that the client believes to be broken although it needs a little
+    /// more time
+    pub unfinished: Option<Digging>,
+    /// The number of the last action with a block. The client waits for the
+    /// result.
+    pub handled_action: Option<i32>,
 }
 
+/// The part of the distance to a block that is not checked. The client may be a
+/// little ahead of the server.
+const REACH_TOLERANCE: f64 = 1.0;
+
 impl Player {
-    pub fn new(new: NewPlayer, position: PlayerPosition, radius: u8) -> Self {
+    pub fn new(new: NewPlayer, position: PlayerPosition, radius: u8, game_mode: GameMode) -> Self {
         Self {
             profile: new.profile,
             packets: new.packets,
@@ -42,7 +60,48 @@ impl Player {
             position,
             is_loading: true,
             batches: Batches::default(),
+            game_mode,
+            is_sneaking: false,
+            inventory: Inventory::default(),
+            digging: None,
+            unfinished: None,
+            handled_action: None,
         }
+    }
+
+    pub fn body(&self) -> Aabb {
+        let height = if self.is_sneaking {
+            SNEAKING_HEIGHT
+        } else {
+            1.8
+        };
+        physics::body(self.position.position(), WIDTH, height)
+    }
+
+    pub fn eyes(&self) -> Vec3 {
+        let height = if self.is_sneaking { 1.27 } else { 1.62 };
+        self.position.position() + Vec3::new(0.0, height, 0.0)
+    }
+
+    /// Whether the player may break and place blocks.
+    pub fn can_build(&self) -> bool {
+        matches!(self.game_mode, GameMode::Survival | GameMode::Creative)
+    }
+
+    pub fn can_reach(&self, block: BlockPos) -> bool {
+        let reach = if self.game_mode == GameMode::Creative {
+            5.0
+        } else {
+            4.5
+        };
+        let corner = block.corner();
+        let end = corner + Vec3::new(1.0, 1.0, 1.0);
+        let block = Aabb {
+            min: [corner.x, corner.y, corner.z],
+            max: [end.x, end.y, end.z],
+        };
+        let limit: f64 = reach + REACH_TOLERANCE;
+        physics::distance_squared(&block, self.eyes()) < limit * limit
     }
 
     pub fn send(&mut self, packet: &Clientbound<'_>) {

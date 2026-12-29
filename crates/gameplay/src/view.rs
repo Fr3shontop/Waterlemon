@@ -34,6 +34,11 @@ impl ChunkView {
             .collect()
     }
 
+    /// Whether the player has this chunk.
+    pub fn has(&self, chunk: ChunkPos) -> bool {
+        self.sent.contains(&chunk)
+    }
+
     /// Whether the player has every chunk in the view.
     pub fn is_complete(&self) -> bool {
         // Only chunks in the view are ever stored.
