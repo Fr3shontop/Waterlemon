@@ -218,7 +218,7 @@ impl Chunks {
 #[allow(clippy::expect_used)]
 mod tests {
     use std::thread::sleep;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use waterlemon_common::TARGET_VERSION;
     use waterlemon_nbt::Tag;
@@ -251,6 +251,7 @@ mod tests {
         }
         panic!("the chunks were not loaded");
     }
+
     #[test]
     fn players_wait_until_the_storage_has_room() {
         let dir = tempfile::tempdir().expect("a writable directory");
@@ -263,11 +264,16 @@ mod tests {
                 ("Health".into(), Tag::Int(health)),
             ])
         };
-        // Nobody takes the chunks, so all threads have to wait at some time.
+        // Nobody takes the chunks, so all threads have to wait at some time and
+        // their queues stay full.
         let regions: Vec<_> = (0..4).map(|x| ChunkPos { x: x * 32, z: 0 }).collect();
-        for _ in 0..200 {
-            while regions.iter().any(|pos| storage.load(*pos)) {}
-            sleep(Duration::from_millis(1));
+        let mut last = Instant::now();
+        while last.elapsed() < Duration::from_millis(500) {
+            if regions.iter().any(|pos| storage.load(*pos)) {
+                last = Instant::now();
+            } else {
+                sleep(Duration::from_millis(1));
+            }
         }
         let mut chunks = Chunks::new(storage);
         for health in [1, 2] {

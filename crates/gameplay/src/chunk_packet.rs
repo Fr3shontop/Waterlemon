@@ -1,38 +1,19 @@
 //! What clients get to see of a chunk.
 
+use std::sync::Arc;
+
 use waterlemon_common::ChunkPos;
 use waterlemon_data::registries::BLOCK_ENTITY_TYPE;
 use waterlemon_nbt::Compound;
 use waterlemon_protocol::play::Clientbound;
 use waterlemon_protocol::{EncodeError, chunk};
-use waterlemon_world::{BlockEntity, COLUMNS, Chunk, HeightMap, Light, Palette, Section};
+use waterlemon_world::{BlockEntity, COLUMNS, Chunk, HeightMap, Light, Palette};
+
+use crate::player::encode;
 
 /// Encodes the packet with a whole chunk.
 pub fn encode_chunk(position: ChunkPos, chunk: &Chunk) -> Result<Vec<u8>, EncodeError> {
-    fn values<const N: usize>(values: &Palette<N>) -> chunk::Values<'_, N> {
-        match values {
-            Palette::One(value) => chunk::Values::One(*value),
-            Palette::Few { palette, indices } => chunk::Values::Few { palette, indices },
-            Palette::Many(values) => chunk::Values::Many(values),
-        }
-    }
-    fn light(light: &Light) -> chunk::Light<'_> {
-        match light {
-            Light::Uniform(level) => chunk::Light::Uniform(*level),
-            Light::Each(levels) => chunk::Light::Each(levels),
-        }
-    }
-    fn section(section: &Section) -> chunk::Section<'_> {
-        chunk::Section {
-            blocks: values(section.blocks()),
-            biomes: values(section.biomes()),
-            non_air: section.non_air(),
-            fluids: section.fluids(),
-            sky_light: light(section.sky_light()),
-            block_light: light(section.block_light()),
-        }
-    }
-    let sections: Vec<_> = chunk.sections().iter().map(section).collect();
+    let sections = sections(chunk);
     let heights: [&[u16; COLUMNS]; 3] = [
         HeightMap::Surface,
         HeightMap::MotionBlocking,
@@ -55,6 +36,38 @@ pub fn encode_chunk(position: ChunkPos, chunk: &Chunk) -> Result<Vec<u8>, Encode
         block_entities: &block_entities,
     };
     Clientbound::Chunk { position, chunk }.encode()
+}
+
+/// Encodes the packet with the light of a chunk that the client already has.
+pub fn encode_light(position: ChunkPos, chunk: &Chunk) -> Option<Arc<[u8]>> {
+    let sections = &sections(chunk);
+    encode(&Clientbound::Light { position, sections })
+}
+
+fn sections(chunk: &Chunk) -> Vec<chunk::Section<'_>> {
+    fn values<const N: usize>(values: &Palette<N>) -> chunk::Values<'_, N> {
+        match values {
+            Palette::One(value) => chunk::Values::One(*value),
+            Palette::Few { palette, indices } => chunk::Values::Few { palette, indices },
+            Palette::Many(values) => chunk::Values::Many(values),
+        }
+    }
+    fn light(light: &Light) -> chunk::Light<'_> {
+        match light {
+            Light::Uniform(level) => chunk::Light::Uniform(*level),
+            Light::Each(levels) => chunk::Light::Each(levels),
+        }
+    }
+    let sections = chunk.sections().iter();
+    let sections = sections.map(|section| chunk::Section {
+        blocks: values(section.blocks()),
+        biomes: values(section.biomes()),
+        non_air: section.non_air(),
+        fluids: section.fluids(),
+        sky_light: light(section.sky_light()),
+        block_light: light(section.block_light()),
+    });
+    sections.collect()
 }
 
 /// The part of the data that vanilla shows to clients. Most kinds keep all of it

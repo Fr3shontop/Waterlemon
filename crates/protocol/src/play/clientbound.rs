@@ -5,7 +5,7 @@ use waterlemon_common::{BlockPos, ChunkPos, GameProfile, Rotation, Vec3};
 
 use super::item::write_stack;
 use super::{GameMode, ItemStack};
-use crate::chunk::Chunk;
+use crate::chunk::{Chunk, Section, write_light};
 use crate::login::write_profile;
 use crate::text::{Text, Translation};
 use crate::writer::{EncodeError, Writer};
@@ -29,6 +29,7 @@ const KEEP_ALIVE: i32 = 45;
 const HURT_ANIMATION: i32 = 43;
 const LEVEL_CHUNK_WITH_LIGHT: i32 = 46;
 const LEVEL_EVENT: i32 = 47;
+const LIGHT_UPDATE: i32 = 49;
 const LOGIN: i32 = 50;
 const MOVE_ENTITY_POS: i32 = 54;
 const MOVE_ENTITY_POS_ROT: i32 = 55;
@@ -123,6 +124,11 @@ pub enum Clientbound<'a> {
     Chunk {
         position: ChunkPos,
         chunk: &'a Chunk<'a>,
+    },
+    /// `minecraft:light_update` with the light of all sections of a chunk
+    Light {
+        position: ChunkPos,
+        sections: &'a [Section<'a>],
     },
     /// `minecraft:login`
     Login(&'a Login<'a>),
@@ -358,6 +364,13 @@ impl Clientbound<'_> {
                 writer.i32(position.x);
                 writer.i32(position.z);
                 chunk.write(&mut writer)?;
+                writer
+            }
+            Self::Light { position, sections } => {
+                let mut writer = Writer::new(LIGHT_UPDATE);
+                writer.var_int(position.x);
+                writer.var_int(position.z);
+                write_light(sections, &mut writer)?;
                 writer
             }
             Self::Login(login) => {

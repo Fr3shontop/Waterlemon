@@ -39,6 +39,13 @@ impl ChunkView {
         self.sent.contains(&chunk)
     }
 
+    /// Whether the player has this chunk, but not all chunks around it. The
+    /// client cannot know then which light comes from there. The next chunks to
+    /// the center count as well, because the player may just have moved.
+    pub fn is_at_edge(&self, chunk: ChunkPos) -> bool {
+        self.has(chunk) && distance(chunk, self.center) >= self.radius - 1
+    }
+
     /// Whether the player has every chunk in the view.
     pub fn is_complete(&self) -> bool {
         // Only chunks in the view are ever stored.
@@ -121,6 +128,19 @@ mod tests {
         let rest = view.take_missing(&offsets, 100, |_| true);
         assert_eq!(rest[0], chunk(0, 0));
         assert!(view.is_complete());
+    }
+
+    #[test]
+    fn edge_is_two_chunks_wide() {
+        let mut view = ChunkView::new(chunk(0, 0), 3);
+        assert!(!view.is_at_edge(chunk(3, 0)), "it is not sent yet");
+        view.take_missing(&nearest_first(3), 100, |_| true);
+        for (x, z) in [(3, 0), (-3, 1), (2, 0), (1, -2)] {
+            assert!(view.is_at_edge(chunk(x, z)));
+        }
+        for (x, z) in [(0, 0), (1, 1), (4, 0)] {
+            assert!(!view.is_at_edge(chunk(x, z)));
+        }
     }
 
     #[test]

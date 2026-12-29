@@ -460,6 +460,45 @@ fn walking_into_another_chunk_moves_the_view() {
 }
 
 #[test]
+fn light_from_outside_reaches_the_edge_of_the_view() {
+    let (mut world, _dir) = World::new();
+    let mut client = world.enter(1);
+    let lights = |client: &mut Client| {
+        client.receive();
+        // minecraft:light_update
+        let is_light = |message: &&Outgoing| matches!(message, Outgoing::Packet(p) if p[0] == 49);
+        let count = client.received.iter().filter(is_light).count();
+        client.received.clear();
+        count
+    };
+    // The client can calculate this itself, because it stays in the chunk.
+    world.set(BlockPos::new(8, -60, 8), "redstone_torch");
+    world.game.tick();
+    assert_eq!(lights(&mut client), 0);
+
+    // It has the chunks up to X = 47.
+    world.set(BlockPos::new(46, -60, 8), "glowstone");
+    world.game.tick();
+    client.receive();
+    let edge = ChunkPos { x: 2, z: 0 };
+    let chunk = world
+        .game
+        .world
+        .chunks
+        .map
+        .get(edge)
+        .expect("a loaded chunk");
+    let light = encode_light(edge, chunk).expect("a valid packet");
+    let light = |message: &Outgoing| matches!(message, Outgoing::Packet(p) if *p == light);
+    assert!(client.received.iter().any(light));
+    // It shines into the two next to it as well, and into the one with X = 3,
+    // which the client does not have.
+    assert_eq!(lights(&mut client), 3);
+    world.game.tick();
+    assert_eq!(lights(&mut client), 0);
+}
+
+#[test]
 fn chunks_are_unloaded_when_nobody_needs_them() {
     let (mut world, _dir) = World::new();
     let client = world.join(1);

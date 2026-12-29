@@ -345,6 +345,45 @@ fn chunk_matches_vanilla() {
 }
 
 #[test]
+fn light_updates_contain_every_section() {
+    let levels: Box<[u8; SECTION_LIGHT_BYTES]> = Box::new(std::array::from_fn(|i| i as u8));
+    let section = |sky_light, block_light| Section {
+        blocks: Values::One(0),
+        biomes: Values::One(41),
+        non_air: 0,
+        fluids: 0,
+        sky_light,
+        block_light,
+    };
+    let (dark, bright, mixed) = (Light::Uniform(0), Light::Uniform(15), Light::Each(&levels));
+    let packet = Clientbound::Light {
+        position: ChunkPos { x: -3, z: 200 },
+        // The last one is left out in packets with whole chunks.
+        sections: &[
+            section(mixed, dark),
+            section(bright, mixed),
+            section(bright, dark),
+        ],
+    };
+
+    // Recorded from `ClientboundLightUpdatePacket`.
+    let layer = |levels: &[u8]| [&[0x80, 0x10], levels].concat();
+    let (mixed, bright) = (layer(&levels[..]), layer(&[0xFF; SECTION_LIGHT_BYTES]));
+    let expected = [
+        &b"\x31\xfd\xff\xff\xff\x0f\xc8\x01"[..],
+        b"\x01\x1e\x01\x04\x01\x01\x01\x1b",
+        b"\x04",
+        &mixed,
+        &bright,
+        &bright,
+        &bright,
+        b"\x01",
+        &mixed,
+    ];
+    assert!(packet.encode().expect("a valid packet") == expected.concat());
+}
+
+#[test]
 fn play_answers_are_decoded() {
     let position = Vec3 {
         x: 0.5,

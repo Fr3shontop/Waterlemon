@@ -17,6 +17,7 @@ use waterlemon_common::{BlockPos, ChunkPos, GameProfile, Random, Rotation, Vec3}
 use waterlemon_protocol::play::{Clientbound, EntityData, GameMode, Login, Serverbound, Swing};
 use waterlemon_world::{Chunk, Generator, HeightMap, Level, Storage, StorageError, Unusable};
 
+use crate::chunk_packet::encode_light;
 use crate::chunks::{Chunks, Request};
 use crate::entities::VOID_DEPTH;
 use crate::movement::{InvalidMovement, PlayerPosition, Step};
@@ -207,7 +208,7 @@ impl Game {
     fn start_position(&self) -> Vec3 {
         let spawn = self.world.level.spawn;
         let chunk = self.world.chunks.map.get(spawn.into());
-        let place = chunk.map_or(spawn, |(chunk, _)| place_to_stand(chunk, spawn));
+        let place = chunk.map_or(spawn, |chunk| place_to_stand(chunk, spawn));
         Vec3 {
             x: f64::from(place.x) + 0.5,
             y: place.y.into(),
@@ -469,6 +470,18 @@ impl Game {
 
     /// Tells the players what has changed in the world in this tick.
     fn send_changes(&mut self) {
+        let map = &mut self.world.chunks.map;
+        for pos in map.take_relit() {
+            let mut packet = None;
+            for player in self.players.values_mut() {
+                if player.view.is_at_edge(pos)
+                    && let Some(chunk) = map.get(pos)
+                    && let Some(packet) = packet.get_or_insert_with(|| encode_light(pos, chunk))
+                {
+                    player.send_encoded(Arc::clone(packet));
+                }
+            }
+        }
         for (chunk, blocks) in self.world.take_changed() {
             let packets = self.block_updates(chunk, blocks);
             for player in self.players.values_mut() {
@@ -618,7 +631,7 @@ impl Game {
                 .view
                 .take_missing(&self.around, allowed, |pos| map.is_surrounded(pos))
                 .into_iter()
-                .filter_map(|pos| Some((pos, Arc::clone(map.get(pos)?.0))))
+                .filter_map(|pos| Some((pos, Arc::clone(map.get(pos)?))))
                 .collect();
             if !chunks.is_empty() {
                 player.batches.sent();

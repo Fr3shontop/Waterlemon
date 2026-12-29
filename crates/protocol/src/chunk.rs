@@ -118,13 +118,8 @@ impl Chunk<'_> {
                 writer.nbt(&Tag::Compound(entity.data.clone()))?;
             }
         }
-        self.write_light(writer)
-    }
-
-    /// Writes the light of the section below the world and all others up to the
-    /// one above the highest section that is not empty. The client knows that
-    /// it is bright above.
-    pub(crate) fn write_light(&self, writer: &mut Writer) -> Result<(), EncodeError> {
+        // The client knows that it is bright above the highest section that is
+        // not empty.
         let is_empty = |section: &Section<'_>| {
             section.non_air == 0
                 && section.sky_light == Light::Uniform(15)
@@ -132,45 +127,53 @@ impl Chunk<'_> {
         };
         let used = self.sections.iter().rposition(|section| !is_empty(section));
         let used = used.map_or(0, |highest| highest + 1);
-        // Below the world, inside and above the highest section.
-        let mut sky = vec![Light::Uniform(0)];
-        let mut lamps = vec![Light::Uniform(0)];
-        for section in &self.sections[..used] {
-            sky.push(section.sky_light);
-            lamps.push(section.block_light);
-        }
-        sky.push(Light::Uniform(15));
-        lamps.push(Light::Uniform(0));
-
-        // Sections with sky light, with block light, without sky light and
-        // without block light.
-        for is_dark in [false, true] {
-            for light in [&sky, &lamps] {
-                let mut mask = vec![0; light.len().div_ceil(8)];
-                for (index, light) in light.iter().enumerate() {
-                    let matches = (*light == Light::Uniform(0)) == is_dark;
-                    mask[index / 8] |= u8::from(matches) << (index % 8);
-                }
-                while mask.last() == Some(&0) {
-                    mask.pop();
-                }
-                writer.byte_array(&mask)?;
-            }
-        }
-        for light in [&sky, &lamps] {
-            let lit = light.iter().filter(|light| **light != Light::Uniform(0));
-            writer.count(lit.clone().count(), MAX_ELEMENTS)?;
-            for light in lit {
-                match light {
-                    Light::Uniform(level) => {
-                        writer.byte_array(&[level << 4 | level; SECTION_LIGHT_BYTES])?;
-                    }
-                    Light::Each(levels) => writer.byte_array(&levels[..])?,
-                }
-            }
-        }
-        Ok(())
+        write_light(&self.sections[..used], writer)
     }
+}
+
+/// Writes the light of the section below the world, of the given ones and of the
+/// one above them.
+pub(crate) fn write_light(
+    sections: &[Section<'_>],
+    writer: &mut Writer,
+) -> Result<(), EncodeError> {
+    let mut sky = vec![Light::Uniform(0)];
+    let mut lamps = vec![Light::Uniform(0)];
+    for section in sections {
+        sky.push(section.sky_light);
+        lamps.push(section.block_light);
+    }
+    sky.push(Light::Uniform(15));
+    lamps.push(Light::Uniform(0));
+
+    // Sections with sky light, with block light, without sky light and
+    // without block light.
+    for is_dark in [false, true] {
+        for light in [&sky, &lamps] {
+            let mut mask = vec![0; light.len().div_ceil(8)];
+            for (index, light) in light.iter().enumerate() {
+                let matches = (*light == Light::Uniform(0)) == is_dark;
+                mask[index / 8] |= u8::from(matches) << (index % 8);
+            }
+            while mask.last() == Some(&0) {
+                mask.pop();
+            }
+            writer.byte_array(&mask)?;
+        }
+    }
+    for light in [&sky, &lamps] {
+        let lit = light.iter().filter(|light| **light != Light::Uniform(0));
+        writer.count(lit.clone().count(), MAX_ELEMENTS)?;
+        for light in lit {
+            match light {
+                Light::Uniform(level) => {
+                    writer.byte_array(&[level << 4 | level; SECTION_LIGHT_BYTES])?;
+                }
+                Light::Each(levels) => writer.byte_array(&levels[..])?,
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Writes IDs with as few bits as the format allows. `palette_bits` are the

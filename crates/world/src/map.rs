@@ -1,6 +1,6 @@
 //! The loaded chunks of a dimension.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use waterlemon_common::{BlockPos, ChunkPos};
@@ -12,23 +12,26 @@ use crate::{BlockState, Chunk};
 #[derive(Debug, Default)]
 pub struct ChunkMap {
     chunks: HashMap<ChunkPos, Loaded>,
+    /// Chunks in which changed blocks have an effect on the light.
+    relit: HashSet<ChunkPos>,
 }
 
 #[derive(Debug)]
 struct Loaded {
     chunk: Arc<Chunk>,
-    version: u32,
     /// The blocks are different from those on the disk.
     is_unsaved: bool,
 }
 
 impl ChunkMap {
-    /// Returns the chunk and its version, which is different after every change
-    /// of a block or of the light.
-    pub fn get(&self, pos: ChunkPos) -> Option<(&Arc<Chunk>, u32)> {
-        self.chunks
-            .get(&pos)
-            .map(|loaded| (&loaded.chunk, loaded.version))
+    pub fn get(&self, pos: ChunkPos) -> Option<&Arc<Chunk>> {
+        self.chunks.get(&pos).map(|loaded| &loaded.chunk)
+    }
+
+    /// Returns the chunks whose light has changed since the last call because
+    /// of [`Self::set_block`].
+    pub fn take_relit(&mut self) -> HashSet<ChunkPos> {
+        std::mem::take(&mut self.relit)
     }
 
     pub fn contains(&self, pos: ChunkPos) -> bool {
@@ -56,11 +59,7 @@ impl ChunkMap {
     /// Adds a chunk and lets its light and that of its neighbours mix.
     /// `is_unsaved` tells that it is not on the disk yet.
     pub fn insert(&mut self, pos: ChunkPos, chunk: Arc<Chunk>, is_unsaved: bool) {
-        let loaded = Loaded {
-            chunk,
-            version: 0,
-            is_unsaved,
-        };
+        let loaded = Loaded { chunk, is_unsaved };
         self.chunks.insert(pos, loaded);
         self.change(pos, |area| {
             for kind in [LightKind::Sky, LightKind::Block] {
@@ -102,12 +101,12 @@ impl ChunkMap {
     /// `None` if the chunk is not loaded or the position is outside of the
     /// world.
     pub fn block(&self, pos: BlockPos) -> Option<BlockState> {
-        let (chunk, _) = self.get(pos.into())?;
+        let chunk = self.get(pos.into())?;
         chunk.block(pos.x & 15, pos.y, pos.z & 15)
     }
 
     pub fn light(&self, kind: LightKind, pos: BlockPos) -> Option<u8> {
-        let (chunk, _) = self.get(pos.into())?;
+        let chunk = self.get(pos.into())?;
         chunk.light(kind, pos.x & 15, pos.y, pos.z & 15)
     }
 
@@ -124,13 +123,15 @@ impl ChunkMap {
             return Some(old);
         }
         let pos = (pos.x & 15, pos.y, pos.z & 15);
-        self.change(center, |area| {
+        let relit = self.change(center, |area| {
             let (x, y, z) = pos;
             let Some(chunk) = area.chunk_mut(x, z) else {
                 return;
             };
             chunk.set_block(x, y, z, new);
             let is_top = chunk.block(x, y + 1, z).is_none();
+            // From here on only the light changes.
+            area.changed = [false; 9];
             let (before, after) = (old.facts(), new.facts());
             if before.light_dampening == after.light_dampening
                 && before.light_emission == after.light_emission
@@ -150,12 +151,16 @@ impl ChunkMap {
             lamps.brighten(pos, after.light_emission);
             lamps.run();
         });
+        let relit = around(center).zip(relit);
+        let relit = relit.filter_map(|(pos, is_relit)| is_relit.then_some(pos));
+        self.relit.extend(relit);
         self.set_unsaved(center, true);
         Some(old)
     }
 
-    /// Gives `action` access to the chunk and its neighbours.
-    fn change(&mut self, center: ChunkPos, action: impl FnOnce(&mut Neighbors)) {
+    /// Gives `action` access to the chunk and its neighbours. Returns which of
+    /// them it has changed, in the order of [`around`].
+    fn change(&mut self, center: ChunkPos, action: impl FnOnce(&mut Neighbors)) -> [bool; 9] {
         // Taken out of the map, so that a step from block to block does not
         // have to search in it.
         let mut area = Neighbors {
@@ -166,17 +171,12 @@ impl ChunkMap {
             *slot = self.chunks.remove(&pos);
         }
         action(&mut area);
-        for ((slot, changed), pos) in area
-            .chunks
-            .into_iter()
-            .zip(area.changed)
-            .zip(around(center))
-        {
-            if let Some(mut loaded) = slot {
-                loaded.version += u32::from(changed);
+        for (slot, pos) in area.chunks.into_iter().zip(around(center)) {
+            if let Some(loaded) = slot {
                 self.chunks.insert(pos, loaded);
             }
         }
+        area.changed
     }
 }
 
@@ -301,15 +301,12 @@ mod tests {
     fn assert_light_is_right(map: &ChunkMap) {
         let mut fresh = ChunkMap::default();
         for pos in map.positions() {
-            let mut chunk = Chunk::clone(map.get(pos).expect("loaded").0);
+            let mut chunk = Chunk::clone(map.get(pos).expect("loaded"));
             light_chunk(&mut chunk);
             fresh.insert(pos, Arc::new(chunk), false);
         }
         for pos in map.positions() {
-            let (a, b) = (
-                map.get(pos).expect("loaded").0,
-                fresh.get(pos).expect("same").0,
-            );
+            let (a, b) = (map.get(pos).expect("loaded"), fresh.get(pos).expect("same"));
             for (index, (a, b)) in a.sections().iter().zip(b.sections()).enumerate() {
                 for block in 0..4096 {
                     let levels =
@@ -416,32 +413,32 @@ mod tests {
     #[test]
     fn blocks_change_only_where_all_chunks_are_loaded() {
         let mut map = flat();
-        let before = map.get(ChunkPos { x: 1, z: 0 }).expect("loaded").1;
-
         assert_eq!(map.set_block(at(16, 0, 0), BlockState::STONE), None);
         assert_eq!(map.set_block(at(0, 320, 0), BlockState::STONE), None);
         assert_eq!(map.set_block(at(0, -65, 0), BlockState::STONE), None);
 
         assert_eq!(map.block(at(16, 0, 0)), Some(BlockState::AIR));
-        assert_eq!(map.get(ChunkPos { x: 1, z: 0 }).expect("loaded").1, before);
+        assert!(!map.is_unsaved(ChunkPos { x: 1, z: 0 }));
     }
 
     #[test]
-    fn versions_tell_which_chunks_changed() {
+    fn map_tells_where_the_light_has_changed() {
         let mut map = flat();
-        let version = |map: &ChunkMap, x| map.get(ChunkPos { x, z: 0 }).expect("loaded").1;
-        let before = [-1, 0, 1].map(|x| version(&map, x));
-
-        // Without any effect on the light of the neighbours.
+        let chunk = |x| ChunkPos { x, z: 0 };
+        assert_eq!(map.take_relit(), HashSet::new());
+        // Both blocks are opaque.
         map.set_block(at(8, -61, 8), BlockState::DIRT);
-        assert_eq!(
-            [-1, 0, 1].map(|x| version(&map, x)),
-            [before[0], before[1] + 1, before[2]]
+        assert_eq!(map.take_relit(), HashSet::new());
+        // The shadow stays in the chunk.
+        map.set_block(at(7, -55, 8), BlockState::STONE);
+        assert_eq!(map.take_relit(), HashSet::from([chunk(0)]));
+        // A light of 7 reaches the chunk to the right, but no other one.
+        map.set_block(
+            at(14, -60, 8),
+            BlockState::named("minecraft:redstone_torch"),
         );
-        // Light reaches the chunk to the right.
-        map.set_block(at(14, -60, 8), BlockState::named("minecraft:torch"));
-        assert_ne!(version(&map, 1), before[2]);
-        assert_eq!(version(&map, -1), before[0]);
+        assert_eq!(map.take_relit(), HashSet::from([chunk(0), chunk(1)]));
+        assert_eq!(map.take_relit(), HashSet::new());
     }
 
     #[test]
