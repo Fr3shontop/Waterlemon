@@ -105,7 +105,8 @@ impl HeightMap {
         Self::MotionBlockingNoLeaves,
     ];
 
-    fn counts(self, state: BlockState) -> bool {
+    /// Whether a block with nothing above it decides about the height
+    pub(crate) fn counts(self, state: BlockState) -> bool {
         let facts = state.facts();
         match self {
             Self::Surface => !facts.is_air,

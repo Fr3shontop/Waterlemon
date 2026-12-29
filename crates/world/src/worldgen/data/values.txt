@@ -1,0 +1,33 @@
+# Random values of the official classes: a definition of values with samples for
+# two seeds, the seeds of caves and features, and a hash of the table of sines.
+int 3 = 3 3 3 3 3 3 3 3 3 3 3 3
+int {"type":"uniform","min_inclusive":4,"max_inclusive":6} = 4 5 5 4 6 5 5 4 6 5 4 4
+int {"type":"trapezoid","min":-7,"max":7,"plateau":0} = 5 0 1 -3 2 -1 3 7 -3 7 -1 4
+int {"type":"trapezoid","min":0,"max":11,"plateau":4} = 6 2 8 7 3 7 5 2 9 6 10 3
+int {"type":"biased_to_bottom","min_inclusive":1,"max_inclusive":9} = 5 1 5 5 2 2 3 2 2 4 8 3
+int {"type":"very_biased_to_bottom","min_inclusive":0,"max_inclusive":14} = 0 0 1 1 1 0 2 3 3 1 4 1
+int {"type":"clamped","source":{"type":"uniform","min_inclusive":-9,"max_inclusive":19},"min_inclusive":3,"max_inclusive":16} = 14 3 3 3 3 7 8 16 13 16 3 6
+int {"type":"clamped_normal","mean":0.5,"deviation":3.0,"min_inclusive":-10,"max_inclusive":10} = 5 -1 -2 -1 -2 -4 1 1 0 1 -2 -4
+int {"type":"weighted_list","distribution":[{"data":0,"weight":3},{"data":{"type":"uniform","min_inclusive":10,"max_inclusive":99},"weight":2}]} = 0 47 54 24 0 38 52 0 0 70 0 17
+float 0.7 = 3f333333 3f333333 3f333333 3f333333 3f333333 3f333333 3f333333 3f333333 3f333333 3f333333 3f333333 3f333333
+float {"type":"uniform","min_inclusive":0.75,"max_exclusive":1.9} = 3fcb95d4 3f5d944d 3f9c5d28 3f9bf9a2 3f7d26b7 3f4aaaed 3fcb9ff4 3f8b2f5e 3fe4b16e 3f41393a 3fa921dd 3fddcf1c
+float {"type":"trapezoid","min":0.5,"max":6.0,"plateau":2.0} = 405aa9ec 40300d7a 3fabd1df 4039a52c 40abeea0 3f4a4c5d 4070555c 4078d01b 4076f630 40882b52 40aa8cc4 409fd9b6
+float {"type":"clamped_normal","mean":0.1,"deviation":0.3,"min":0.1,"max":0.9} = 3f118789 3dcccccd 3dcccccd 3dcccccd 3dcccccd 3dcccccd 3e3b1efa 3e798a56 3dcccccd 3e4e5bf3 3dcccccd 3dcccccd
+height {"absolute":17} = 17 17 17 17 17 17 17 17 17 17 17 17
+height {"type":"uniform","min_inclusive":{"above_bottom":8},"max_inclusive":{"absolute":180}} = 76 -31 35 148 99 164 104 -50 18 65 28 -26
+height {"type":"trapezoid","min_inclusive":{"absolute":-24},"max_inclusive":{"absolute":56}} = 37 8 35 2 52 12 44 11 17 17 10 36
+height {"type":"trapezoid","min_inclusive":{"absolute":-24},"max_inclusive":{"below_top":100},"plateau":30} = 78 136 78 50 146 80 56 116 154 63 167 41
+height {"type":"very_biased_to_bottom","min_inclusive":{"above_bottom":0},"max_inclusive":{"below_top":8},"inner":8} = -23 40 -54 -41 13 12 -64 14 -38 -58 2 5
+carver 1 0 0 = 3f3b1ad5 764588
+feature 1 0 0 = 1 3eb76ffe 359080 true 81d5be3d7043d046 bfa4696f4635a45d -2107958145 bfe082a946021b40 183748
+carver 1 5 -7 = 3f4d7e09 188949
+feature 1 5 -7 = 942f44869352a601 3f35cf57 383279 true 76678fe328b3dcb1 3fdcf385f54f8d21 -767288254 bfe83bc28d396a4a 269388
+carver 1 -123456 1874999 = 3d00d780 270385
+feature 1 -123456 1874999 = b05b560a703599f1 3ed11754 554488 false 3e095176ebf4a92d bfbba623f6e3f374 1905136288 bff38eefc5aecac2 505514
+carver -7213467891234567 0 0 = 3f4ce820 498023
+feature -7213467891234567 0 0 = ffe65f63a0be88f9 3f784a1c 833450 false d4f9459c9270e1e5 bfe82c411ae80c87 1695197111 bfd504bb31872353 682061
+carver -7213467891234567 5 -7 = 3f08a3b7 275894
+feature -7213467891234567 5 -7 = b351bd2dff307279 3e7263c8 172400 false 1480cfecb3622009 bff0146f114a337a 240704007 3ff9cd0c45f96941 173328
+carver -7213467891234567 -123456 1874999 = 3d39db20 35561
+feature -7213467891234567 -123456 1874999 = 3c3286ad60e2a9c9 3f7445be 658230 true 882662504c99ca0d bfc91c343fba97f6 918130875 3fe3e538212af662 764594
+sine = 21cb003ccaa34307

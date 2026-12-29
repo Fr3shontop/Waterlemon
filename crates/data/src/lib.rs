@@ -1,7 +1,8 @@
 //! Registries and blocks of Minecraft: Java Edition 26.3.
 //!
-//! The tables in `src/generated` contain only names, numeric IDs and the
-//! properties of blocks and items from the official server.
+//! The tables in `src/generated` contain only names, numeric IDs, the
+//! properties of blocks and items, and the parameters of the world generator
+//! from the official server.
 //! `docs/protocol/data-sources.md` describes how to regenerate them.
 
 #[rustfmt::skip]
@@ -28,6 +29,10 @@ pub use generated::registries;
 pub use generated::synchronized;
 /// The tags of all registries that have any.
 pub use generated::tags::ALL as TAGS;
+
+/// What describes the overworld of vanilla, as JSON: density functions, noises,
+/// biomes and so on by kind and name. Only the generator of worlds needs it.
+pub const WORLDGEN: &str = include_str!("generated/worldgen.json");
 
 /// A list of game elements of one kind, e.g. of all items.
 #[derive(Debug)]

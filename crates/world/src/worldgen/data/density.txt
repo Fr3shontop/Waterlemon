@@ -1,0 +1,114 @@
+# Recorded from the classes of the official 26.3 server: the bits of the values at single points, and hashes of the
+# bits of all values in volumes.
+points 1 y 0 428c0000 c2480000 42f00000 c1400000 437a0000 c27c0000
+volumes 1 y 2aff97708d502325 4499dee5bbf416bf f730d3ece62ff60d 17fb816c91d4ac55
+points 1 shift_x 3f965935 bf3b52f3 bfb525e0 3f820a4b bf193b2a bd2f3998 3fc93026
+volumes 1 shift_x c218687fdb83c625 12712c739976b582 1b81a240032861b0 4c6c3aaa558b0830
+points 1 shift_z 3f965935 3f8db702 bb80f340 3fddb056 3f9edb92 3ecf7624 3f4aa727
+volumes 1 shift_z 4f2c10f8154ac4a5 bd86db7e87cdd6b3 1c9837cef753659f b1836813adbc8cb0
+points 1 overworld/continents bef80961 befa5391 bf8622e9 3efbabdd bc89690b be984a67 be9aac13
+volumes 1 overworld/continents bdb1d0e397988825 5b1f9122c6914ba0 829ec5a1f7725aae 3fab0216e09e39b8
+points 1 overworld/erosion be673a73 be68ecae 3ee2d200 bda337ed bf692b30 3dd50614 be4dfee4
+volumes 1 overworld/erosion 630103c85c9888a5 de9ada6dddc06d62 2258956e591ddad0 3f80e390236d71a3
+points 1 overworld/ridges 3e843721 3e7fc9ef 3f2a1d03 3ec89b1b bde955f3 3e321bc5 3eb3833f
+volumes 1 overworld/ridges 1e3074e768031da5 a893d016b56c6054 392d1903e7e10b3f 74f5874442d81c4a
+points 1 overworld/ridges_folded be66b53c be805119 3f7e5708 3e33a2a0 bf287fc6 bef4d65b 3d544de0
+volumes 1 overworld/ridges_folded 752fd563de838d25 2500967ab8c33f9 eb220d84633129db 9b98fa9fd0d8b654
+points 1 overworld/temperature bd43fa4a bd48351e 3e8c1951 3f2c5507 bed99414 be7143d6 bc803938
+volumes 1 overworld/temperature 697f05d413bf21a5 d3e8907a9e9b9c7e 68e937f7d8d53bff b62bce0475706d2d
+points 1 overworld/vegetation be9034f6 be930336 bde94328 be3b990c bcfb1f60 bf19e3c7 be19a766
+volumes 1 overworld/vegetation 39d25e1e44afe3a5 4eaa7172d026fea0 4705c89f5dc348f b8f61e5f249ab914
+points 1 overworld/offset bf31eddb bf342758 bf26b648 beb8cea6 bed86a38 bf1fae15 bf1fae15
+volumes 1 overworld/offset d7699e0bff3c15a5 9b4d69e411131ee8 61eae110544ba25 f4560fc79a1ffd14
+points 1 overworld/factor 407ccccd 407ccccd 407ccccd 40c638f3 40c564d2 407ccccd 407ccccd
+volumes 1 overworld/factor 5ad658125c3ea325 c3df3a8efc9e16d0 ff067ee329964d27 9c01904d7a321059
+points 1 overworld/jaggedness 0 0 0 0 0 0 0
+volumes 1 overworld/jaggedness f5edab31b6802325 d47aaf3c5b5c16bf 2a3129a9c3cff60d f87b38c6cf34ac55
+points 1 overworld/depth 3e9c244a be804eb0 3f3d49b8 be98cea6 3f2bcae4 bfc9d70a 3f5e51eb
+volumes 1 overworld/depth f263bd12ce92dcb db63d799f7122 a529e65e4f53396d 5073cf489bd96216
+points 1 overworld/base_3d_noise bb8be208 bd92c6b9 3eb7126b 3db2ec3e 3ca05400 bdadf898 3f10554f
+volumes 1 overworld/base_3d_noise f0cd4db165ba0af 1070a56fcd467568 dc0ecaeb91123d89 4198be2bb90c094b
+points 1 overworld/sloped_cheese 409a0daa bf87e086 4140a492 bfe174e1 41849edf c0ca0909 41648fd4
+volumes 1 overworld/sloped_cheese 8519cd80553d506d a914df346c71e32 b4550d3f0174ed1a 6aedc485fbd2e9e4
+points 1 overworld/caves/entrances 3eb3fa3d 3e3856b2 3ed205bd 3f099b84 3e96d3a2 3e69f4fa 3e739edc
+volumes 1 overworld/caves/entrances d279e20e607d5ed6 7cbb32e8c198a4f5 2dfae655a9863e2a 6c61f8f2b985842b
+points 1 overworld/caves/noodle 3ed0ad64 42800000 3f0a61df 3ebb0866 3f0bab68 3f579f73 42800000
+volumes 1 overworld/caves/noodle afdd4d8b67ba98e0 11aa558e6f706a75 bee3e0f650b3ae4d 7928e0527ec7ce9b
+points 1 overworld/caves/pillars be1d91e8 bd6e6372 bd298a3d bd259b90 bcef4b0d 3ba76637 bebecc70
+volumes 1 overworld/caves/pillars 9e51315a3c2844b0 69091ec773267dfd 4aef0dac5f0c610 a25b415a2dc72201
+points 1 overworld/caves/spaghetti_2d 3dd3e3ba 3f800000 3f800000 3f800000 3b0560a0 3f800000 3f800000
+volumes 1 overworld/caves/spaghetti_2d e4cac658852ce99b b0b0d1c215bc577e 967b9aef16cae44 4a77550d4334ac55
+points 1 overworld/caves/spaghetti_2d_thickness_modulator bf425ca4 bf46d2a0 bf481308 bf8560a3 bf83dfeb bf23d092 bf3c1467
+volumes 1 overworld/caves/spaghetti_2d_thickness_modulator b8b4d2fb0c06c0c9 55116545f491c07c dd5bfc1bcac528b 51eaa511d7e76116
+points 1 overworld/caves/spaghetti_roughness_function 3c8046ed 3c3f1448 bafcd432 3c7dafe1 3bf825b7 3b15b786 3cb94ad4
+volumes 1 overworld/caves/spaghetti_roughness_function c896986bbcd64406 f66bb709989b9522 e0cc8d83dc11dc98 5ca8e5a7a4b5ade
+points 1 overworld/preliminary_surface_level 41c00000 41c00000 42000000 42900000 42800000 42000000 42000000
+volumes 1 overworld/preliminary_surface_level 3110d48797802325 25a96603b55c16bf 649d290f2c4ff60d 8d5b5820f34ac55
+points 1 overworld/chunk_surface_level 41c00000 41c00000 42030000 42950000 42848000 42000000 42000000
+volumes 1 overworld/chunk_surface_level 29b1e53d73482325 25a96603b55c16bf 649d290f2c4ff60d bde574a15d94ac55
+points 1 overworld/final_density 3d1c0eda bea9e3b2 3d1fb3d0 beeaaaab 3c22528c beeaaaab 3d1f0568
+volumes 1 overworld/final_density ce7022f2b18de81 f58032c6b597936c e63abab8325a50db 75bf32f845392b35
+points 1 overworld/ore_vein/copper_density bf800000 bf800000 bf800000 bf800000 bf800000 bf800000 bf800000
+volumes 1 overworld/ore_vein/copper_density 3ae417c3e4802325 62479ed2c6dc16bf 5819836befcff60d cd1d0e704334ac55
+points 1 overworld/ore_vein/iron_density bf800000 bf800000 bf800000 bf800000 bf800000 bf800000 bf800000
+volumes 1 overworld/ore_vein/iron_density 3ae417c3e4802325 62479ed2c6dc16bf 5819836befcff60d cd1d0e704334ac55
+points 1 overworld/ore_vein/richness 3dcccccc 3dcccccc 3dcccccc 3dcccccc 3dcccccc 3dcccccc 3dcccccc
+volumes 1 overworld/ore_vein/richness d03d72fafb049295 6243e8fb7fd09c6b eae84675635599c5 78a4961fc2e98c65
+points 1 overworld/ore_vein/gap 3e9ae396 be84e964 3ea21212 bde06532 be954ada be4addfb bedb16b2
+volumes 1 overworld/ore_vein/gap a06e5a7c919920d6 f3c839fbc9059fbf 89e674292a41ea91 f2b4876f02b33cd0
+points -8091867987493326313 y 0 428c0000 c2480000 42f00000 c1400000 437a0000 c27c0000
+volumes -8091867987493326313 y 2aff97708d502325 4499dee5bbf416bf f730d3ece62ff60d 17fb816c91d4ac55
+points -8091867987493326313 shift_x 3e97d27c 3f743d53 be632c0b c047de0d 3fd12a4e be264aaf bd40587b
+volumes -8091867987493326313 shift_x 970e9a854ef332a5 e391e708dbaaf2c2 5c5e9335383a683e 362297e90c6da911
+points -8091867987493326313 shift_z 3e97d27c be9c16d0 be3b3ba9 c024273c bd7a2bcc 3f5490f6 bf9ea73a
+volumes -8091867987493326313 shift_z 50a8e70e4b664625 2d559878304d984c 561902314c7a0ddd 916c8197c4ed1b09
+points -8091867987493326313 overworld/continents bcba3564 bc26d208 bd560bb0 3daa7558 bdff63d2 be30bef4 3d8d1f59
+volumes -8091867987493326313 overworld/continents 3e1362b3d91b2625 f71f4bf6d3df185 3357e4bff71cfe41 d1c47547dc6a47ac
+points -8091867987493326313 overworld/erosion 3cdb5201 3d28b158 bc2e782a be39df65 bdaf92d7 3ef94da6 3c63e1e4
+volumes -8091867987493326313 overworld/erosion d58de665387436a5 c9eefd49387053c4 2a0bd58f4b981a50 ebeab7d977242058
+points -8091867987493326313 overworld/ridges bf4a5696 bf4cd5bb 3e981247 3e9f0bc3 3eb48968 bef3c306 bf626d44
+volumes -8091867987493326313 overworld/ridges 81f1dd65152ae6a5 596d317ce2100b03 4a8797d88704302 bb671d96619422ce
+points -8091867987493326313 overworld/ridges_folded 3f20fc40 3f197ed0 bddf24b0 bd8b72e0 3d6ce1b8 3edb4911 3eb1706b
+volumes -8091867987493326313 overworld/ridges_folded c866f11b361a0ea5 ee39bf4bf33f6043 b5756cf3bc286f1d 60ee23f3b00aa854
+points -8091867987493326313 overworld/temperature 3e3b8210 3e3e431e bee03635 3e1cda28 3e094eda 3eeb76ec 3e4103ee
+volumes -8091867987493326313 overworld/temperature 715539e20449eea5 f5248dfb82b3ba9 3fd911607a7fd096 5f8753228a3fa2ad
+points -8091867987493326313 overworld/vegetation be497e9b be4797e3 bd318780 be0be169 be8a5aad 3e8a45d5 be4179c6
+volumes -8091867987493326313 overworld/vegetation 25bf45ae0a67cea5 909b31b74a958cb3 eef911fc41ff156 356de6678a81606
+points -8091867987493326313 overworld/offset bed5b3f1 bed4e3c0 beffa1fc bee3015d befff88b bf161bbf bec2c591
+volumes -8091867987493326313 overworld/offset a70f553ba15863a5 bd430d81dbdec89e 8bbf88647b3d71c7 91420b636e59d7ee
+points -8091867987493326313 overworld/factor 40c96387 40c9786d 40b24746 40ac7dc5 40c91eea 409c0e1d 40c4b396
+volumes -8091867987493326313 overworld/factor 4f191c7066122ca5 6e78130e5de6a2cd d5b0a0a727f04df6 fced0e0f6bf26c5a
+points -8091867987493326313 overworld/jaggedness 0 0 0 0 0 0 0
+volumes -8091867987493326313 overworld/jaggedness f5edab31b6802325 d47aaf3c5b5c16bf 2a3129a9c3cff60d f87b38c6cf34ac55
+points -8091867987493326313 overworld/depth 3f152608 3d18e200 3f642f02 bec3015d 3f1803ba bfc50de0 3f8e4e9c
+volumes -8091867987493326313 overworld/depth 670a83c53f2ace35 51c0c9d1a83a4958 287596fe182edf2d 9e805ca1a055dd1c
+points -8091867987493326313 overworld/base_3d_noise be6c8eb9 be0380ef bd0bdf4a bde869d0 be8bed32 3e9fd208 bc3358b8
+volumes -8091867987493326313 overworld/base_3d_noise b5acb59c1af14a38 30d4faf53ea010af 4af6a86632fbdcd5 3182e5aacb7c9bc2
+points -8091867987493326313 overworld/sloped_cheese 4166f776 3f4fc27e 419ea247 c00aa806 416a7b27 c0e64182 41da999d
+volumes -8091867987493326313 overworld/sloped_cheese e4aafa9905a2af1 9d39ae1f5febbd66 2c6e0570a1ab94cd e53fbce7d118f83d
+points -8091867987493326313 overworld/caves/entrances 3f2d1730 3e2a0298 3ef95957 3e9e2653 3ef9ca90 3e4eb971 3ec3383d
+volumes -8091867987493326313 overworld/caves/entrances a5ff8e8a3634287a 9ec7e26f2d6a05b9 766d0399964594d6 54d6c2dfaef8dcce
+points -8091867987493326313 overworld/caves/noodle 3f5dbdf3 3f33297d 42800000 3f42513b 42800000 42800000 42800000
+volumes -8091867987493326313 overworld/caves/noodle a333a80b091e3ada c55bbc04d4de5c7 4f00cde5ea3b3942 8e797812b73540b6
+points -8091867987493326313 overworld/caves/pillars bdc92792 bdd2f894 bd754a26 bcc495c6 be037396 be952026 be27e7c5
+volumes -8091867987493326313 overworld/caves/pillars 5df5456159ad4d 30fa46730e2b9ed8 faf3acef25cccb81 7fcd247c86a5ccc7
+points -8091867987493326313 overworld/caves/spaghetti_2d 3d004402 3f800000 3f800000 3f800000 3f800000 3f800000 3f800000
+volumes -8091867987493326313 overworld/caves/spaghetti_2d 47ab57c31c5a205b e9daa4824ed658f7 13cef344efcff60d 4a77550d4334ac55
+points -8091867987493326313 overworld/caves/spaghetti_2d_thickness_modulator bf49a127 bf4bd5e4 bf840e84 bf8a4a02 bf8cf2ec bf855c56 bf4f0a34
+volumes -8091867987493326313 overworld/caves/spaghetti_2d_thickness_modulator 9f3f8184da6bb3e3 f734e5f656665ab9 7236ba372835afc8 e402e5aa28aa6e51
+points -8091867987493326313 overworld/caves/spaghetti_roughness_function 3ca2b621 3c43ed9d 3c988287 3c8d7718 bbdb4fb0 3c29af5e 3c9428da
+volumes -8091867987493326313 overworld/caves/spaghetti_roughness_function 4f9cfc7b9aea1b64 56e188debd26e126 760a1fda38e76302 278be9d1a372143c
+points -8091867987493326313 overworld/preliminary_surface_level 42800000 42800000 42600000 42800000 42600000 42200000 42900000
+volumes -8091867987493326313 overworld/preliminary_surface_level 2c35017e04802325 738f8e231d3c16bf bacd56f94bcff60d 98d9fbf7f134ac55
+points -8091867987493326313 overworld/chunk_surface_level 42800000 42800000 42600000 427e0000 42600000 4222e000 42880000
+volumes -8091867987493326313 overworld/chunk_surface_level 2c35017e04802325 738f8e231d3c16bf bacd56f94bcff60d 98d9fbf7f134ac55
+points -8091867987493326313 overworld/final_density 3c86254b 3dede969 3ddc728e beeaaaab 3defea8f beeaaaab 3d2404a0
+volumes -8091867987493326313 overworld/final_density 4c3d0f0bb1c497ff 1968577f9456c180 bf94ee5c0adb9b41 f8db5bad473e395d
+points -8091867987493326313 overworld/ore_vein/copper_density bf800000 bf800000 bf800000 bf800000 bf800000 bf800000 bf800000
+volumes -8091867987493326313 overworld/ore_vein/copper_density 3ae417c3e4802325 62479ed2c6dc16bf 5819836befcff60d cd1d0e704334ac55
+points -8091867987493326313 overworld/ore_vein/iron_density bf800000 bf800000 bf800000 bf800000 bf800000 bf800000 bf800000
+volumes -8091867987493326313 overworld/ore_vein/iron_density 3ae417c3e4802325 62479ed2c6dc16bf 5819836befcff60d cd1d0e704334ac55
+points -8091867987493326313 overworld/ore_vein/richness 3dcccccc 3dcccccc 3dcccccc 3dcccccc 3dcccccc 3dcccccc 3dcccccc
+volumes -8091867987493326313 overworld/ore_vein/richness c51abf44a4948fff 6243e8fb7fd09c6b cae2cd5ef2deddd5 377f6e40d4b81827
+points -8091867987493326313 overworld/ore_vein/gap beadfdf6 bf27b12c bed30b6b bf67d026 bd78bb08 bf606c10 bd804218
+volumes -8091867987493326313 overworld/ore_vein/gap 7896e6965b2d1f59 ed0b2085b91bc3f8 1763b8e9dd7687b ed1a6468cdff978f

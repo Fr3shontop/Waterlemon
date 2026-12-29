@@ -7,6 +7,11 @@ mod light;
 mod map;
 mod palette;
 mod storage;
+#[expect(
+    dead_code,
+    reason = "The server uses it as soon as ores and plants grow."
+)]
+mod worldgen;
 
 pub use block::BlockState;
 pub use chunk::{

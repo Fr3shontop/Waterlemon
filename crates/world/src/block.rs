@@ -55,6 +55,12 @@ impl BlockState {
         self.facts().is_air
     }
 
+    /// Whether there is water or lava in the block
+    pub fn is_fluid(self) -> bool {
+        let facts = self.facts();
+        facts.water > 0 || facts.lava > 0
+    }
+
     pub fn facts(self) -> &'static StateFacts {
         // `new` and `named` only return known states.
         waterlemon_data::state_facts(self.0).unwrap_or_else(|| Self::AIR.facts())

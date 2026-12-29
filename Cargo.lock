@@ -1825,7 +1825,11 @@ name = "waterlemon-world"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "md-5",
  "proptest",
+ "serde",
+ "serde_json",
+ "sha2",
  "tempfile",
  "thiserror",
  "tracing",

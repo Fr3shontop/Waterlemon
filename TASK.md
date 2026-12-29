@@ -149,14 +149,14 @@
 
 ## Stage 8a — World generation like vanilla
 
-- [ ] Decide in an ADR where the parameters of the generator come from and what may be in the repository (ADR 0002).
-- [ ] Implement the random number generators and the noises of 26.3.
+- [x] Decide in an ADR where the parameters of the generator come from and what may be in the repository (ADR 0002).
+- [x] Implement the random number generators and the noises of 26.3.
 - [ ] Generate the shape of the terrain with its water and lava.
 - [ ] Generate the biomes and send them to clients.
 - [ ] Generate the surface: grass, sand, snow and the other top layers.
 - [ ] Generate caves and canyons.
 - [ ] Generate ores, trees, plants and the other decorations.
-- [ ] Decide what is possible for structures such as villages, whose templates belong to Mojang.
+- [x] Decide what is possible for structures such as villages, whose templates belong to Mojang.
 - [ ] Compare generated chunks with those of the official generator in tests.
 - [ ] Measure the time that a chunk takes and keep it out of the tick.
 

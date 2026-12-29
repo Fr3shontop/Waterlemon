@@ -7,6 +7,7 @@ mod facts;
 mod items;
 mod registries;
 mod tags;
+mod worldgen;
 
 use std::path::{self, Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -97,7 +98,15 @@ fn run() -> Result<()> {
         None => Ok(None),
     });
     let tables: Vec<_> = tables.collect::<Result<_>>()?;
-    write("drops.rs", &items::render_drops(&tables, &items)?)
+    write("drops.rs", &items::render_drops(&tables, &items)?)?;
+
+    let worldgen = generated.join("data/minecraft/worldgen");
+    let climate = "reports/biome_parameters/minecraft/overworld.json";
+    let parameters = worldgen::render(
+        |kind, name| json(worldgen.join(kind).join(format!("{name}.json"))),
+        &json(generated.join(climate))?,
+    )?;
+    write("worldgen.json", &parameters)
 }
 
 fn verify(jar: &[u8]) -> Result<()> {

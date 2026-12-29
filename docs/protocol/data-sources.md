@@ -41,6 +41,8 @@ The metadata address comes from the [version manifest](https://piston-meta.mojan
 | List of data component types | `reports/registries.json`, registry `minecraft:data_component_type` |
 | Default item components, e.g. the stack size, tools and armor | `reports/minecraft/components/item/` |
 | Biome parameters | `reports/biome_parameters/` |
+| Parameters of the world generator | `data/minecraft/worldgen/` in the output of the generator |
+| How the world generator works | `net.minecraft.world.level.levelgen` classes in `server-26.3.jar`, see [ADR 0005](../decisions/0005-world-generation.md) |
 | Commands | `reports/commands.json` |
 | Packet field layouts and codec types | `net.minecraft.network` classes in `server-26.3.jar` |
 | NBT | `net.minecraft.nbt` classes in `server-26.3.jar`, described in [NBT](nbt.md) |
