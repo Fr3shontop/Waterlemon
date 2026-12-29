@@ -192,6 +192,11 @@ fn facts_describe_the_right_blocks() {
     // The lower half: light cannot pass its bottom.
     let (_, state) = facts("minecraft:oak_slab");
     assert_eq!(state.dark_faces, 0b1);
+    // All sides are covered up to the middle, starting with the lowest row.
+    let faces = state.partial_faces.expect("partially covered sides");
+    let side = std::array::from_fn(|row| if row < 8 { u16::MAX } else { 0 });
+    assert_eq!(faces[1], [0; 16]);
+    assert_eq!(faces[2..], [side; 4]);
     assert_eq!(state.collision, [Aabb::new([0.0; 3], [1.0, 0.5, 1.0])]);
     let (block, _) = facts("minecraft:bedrock");
     assert!(block.hardness < 0.0);

@@ -1,6 +1,7 @@
 import java.io.PrintWriter;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.StringJoiner;
@@ -41,9 +42,10 @@ public class Facts {
         }
 
         var shapes = new LinkedHashMap<String, Integer>();
+        var faces = new LinkedHashMap<String, Integer>();
         var states = new ArrayList<String>();
         for (BlockState state : Block.BLOCK_STATE_REGISTRY) {
-            states.add(state(state, shapes));
+            states.add(state(state, shapes, faces));
         }
         var blocks = new ArrayList<String>();
         for (Block block : BuiltInRegistries.BLOCK) {
@@ -51,13 +53,15 @@ public class Facts {
         }
         try (var out = new PrintWriter(Path.of(args[0]).toFile(), "UTF-8")) {
             out.print("{\"shapes\":[" + String.join(",\n", shapes.keySet()));
+            out.print("],\n\"faces\":[" + String.join(",\n", faces.keySet()));
             out.print("],\n\"states\":[" + String.join(",\n", states));
             out.print("],\n\"blocks\":[" + String.join(",\n", blocks) + "]}\n");
         }
         System.exit(0);
     }
 
-    private static String state(BlockState state, LinkedHashMap<String, Integer> shapes) {
+    private static String state(
+            BlockState state, LinkedHashMap<String, Integer> shapes, LinkedHashMap<String, Integer> faces) {
         var world = EmptyBlockGetter.INSTANCE;
         var pos = BlockPos.ZERO;
         var boxes = new StringJoiner(",", "[", "]");
@@ -67,6 +71,7 @@ public class Facts {
         var shape = shapes.computeIfAbsent(boxes.toString(), key -> shapes.size());
         var fluid = state.getFluidState();
         var usesShape = state.canOcclude() && state.useShapeForLightOcclusion();
+        var partialFaces = usesShape ? partialFaces(state) : null;
         return new Fields()
                 .add("is_air", state.isAir())
                 .add("is_replaceable", state.canBeReplaced())
@@ -81,10 +86,48 @@ public class Facts {
                 .add("light_dampening", state.getLightDampening())
                 .add("dark_faces", faces(side -> usesShape
                         && Shapes.faceShapeOccludes(state.getFaceOcclusionShape(side), Shapes.empty())))
+                .add("partial_faces", partialFaces == null
+                        ? null : faces.computeIfAbsent(partialFaces, key -> faces.size()))
                 .add("sturdy_faces", faces(side -> state.isFaceSturdy(world, pos, side, SupportType.FULL)))
                 .add("center_faces", faces(side -> state.isFaceSturdy(world, pos, side, SupportType.CENTER)))
                 .add("shape", shape)
                 .toString();
+    }
+
+    /**
+     * The parts of the six faces that stop light: 16 rows with 16 bits for every face. Null if no
+     * face is covered only partially.
+     */
+    private static String partialFaces(BlockState state) {
+        var faces = new StringJoiner(",", "[", "]");
+        var hasPartialFace = false;
+        for (var side : Direction.values()) {
+            var rows = new int[16];
+            for (var box : state.getFaceOcclusionShape(side).toAabbs()) {
+                var isVertical = side.getAxis() == Direction.Axis.Y;
+                int firstRow = pixels(isVertical ? box.minZ : box.minY);
+                int endRow = pixels(isVertical ? box.maxZ : box.maxY);
+                var isAlongZ = side.getAxis() == Direction.Axis.X;
+                int first = pixels(isAlongZ ? box.minZ : box.minX);
+                int end = pixels(isAlongZ ? box.maxZ : box.maxX);
+                for (int row = firstRow; row < endRow; row++) {
+                    rows[row] |= (1 << end) - (1 << first);
+                }
+            }
+            for (int row : rows) {
+                hasPartialFace |= row != rows[0] || row != 0 && row != 0xFFFF;
+            }
+            faces.add(Arrays.toString(rows));
+        }
+        return hasPartialFace ? faces.toString() : null;
+    }
+
+    private static int pixels(double position) {
+        double pixels = position * 16;
+        if (pixels != Math.rint(pixels)) {
+            throw new IllegalStateException("a face is not made of whole pixels");
+        }
+        return (int) pixels;
     }
 
     private static String block(Block block) {

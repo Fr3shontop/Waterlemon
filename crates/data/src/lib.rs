@@ -110,6 +110,10 @@ pub struct StateFacts {
     pub light_dampening: u8,
     /// Faces that light cannot pass although it can be in the block.
     pub dark_faces: u8,
+    /// The parts of the faces that light cannot pass. `None` if every face is
+    /// covered completely or not at all. Two blocks next to each other can cover
+    /// the opening between them together.
+    pub partial_faces: Option<&'static [Face; 6]>,
     /// Faces that support any other block.
     pub sturdy_faces: u8,
     /// Faces that support a block that only touches their center, e.g. a torch.
@@ -117,6 +121,12 @@ pub struct StateFacts {
     /// The parts of the block that stop entities.
     pub collision: &'static [Aabb],
 }
+
+/// The covered part of a face: 16 rows with 16 bits.
+///
+/// Rows go along Y, or Z for the lower and the upper face. Bits go along X, or Z
+/// for the western and the eastern face.
+pub type Face = [u16; 16];
 
 /// Physical properties of a block that are the same for all its states.
 #[derive(Debug)]

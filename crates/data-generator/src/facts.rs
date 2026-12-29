@@ -14,6 +14,8 @@ use crate::{HEADER, Result, read};
 pub struct Facts {
     /// Lists of boxes: the lowest and the highest corner.
     shapes: Vec<Vec<[f64; 6]>>,
+    /// For all six sides 16 rows with 16 bits.
+    faces: Vec<[[u16; 16]; 6]>,
     /// In the order of their IDs.
     states: Vec<State>,
     /// In the order of their IDs.
@@ -34,6 +36,7 @@ struct State {
     light_emission: u8,
     light_dampening: u8,
     dark_faces: u8,
+    partial_faces: Option<usize>,
     sturdy_faces: u8,
     center_faces: u8,
     shape: usize,
@@ -91,11 +94,13 @@ fn find_jars(dir: &Path, jars: &mut Vec<PathBuf>) -> Result<()> {
 
 pub fn parse(path: &Path) -> Result<Facts> {
     let facts: Facts = serde_json::from_slice(&read(path)?)?;
-    if facts
-        .states
-        .iter()
-        .all(|state| state.shape < facts.shapes.len())
-    {
+    let is_valid = |state: &State| {
+        state.shape < facts.shapes.len()
+            && state
+                .partial_faces
+                .is_none_or(|faces| faces < facts.faces.len())
+    };
+    if facts.states.iter().all(is_valid) {
         Ok(facts)
     } else {
         Err("a block state has an unknown shape".into())
@@ -117,7 +122,7 @@ pub fn render(facts: &Facts) -> Result<String> {
 
     let mut code = format!(
         "{HEADER}
-use crate::{{Aabb, BlockFacts, StateFacts}};
+use crate::{{Aabb, BlockFacts, Face, StateFacts}};
 
 /// The facts of the state with this ID are in `KINDS`.
 pub static STATE_KINDS: [u16; {}] = [
@@ -143,6 +148,14 @@ pub static STATE_KINDS: [u16; {}] = [
         }
         code += if boxes.is_empty() { "];" } else { "\n];" };
     }
+    for (index, faces) in facts.faces.iter().enumerate() {
+        code += &format!("\n\nstatic FACES_{index}: [Face; 6] = [");
+        for rows in faces {
+            let rows: Vec<_> = rows.iter().map(|row| format!("{row:#x}")).collect();
+            code += &format!("\n    [{}],", rows.join(", "));
+        }
+        code += "\n];";
+    }
     code += &format!(
         "\n\n/// In the order of the block registry.\npub static BLOCK_FACTS: [BlockFacts; {}] = [\n",
         facts.blocks.len()
@@ -167,16 +180,21 @@ fn render_state(state: &State) -> String {
         light_emission,
         light_dampening,
         dark_faces,
+        partial_faces,
         sturdy_faces,
         center_faces,
         shape,
     } = state;
+    let partial_faces = match partial_faces {
+        Some(index) => format!("Some(&FACES_{index})"),
+        None => "None".into(),
+    };
     format!(
         "StateFacts {{ is_air: {is_air}, is_replaceable: {is_replaceable}, suffocates: {suffocates}, \
         ticks_randomly: {ticks_randomly}, ocean_floor: {ocean_floor}, motion_blocking: {motion_blocking}, \
         motion_blocking_no_leaves: {motion_blocking_no_leaves}, water: {water}, lava: {lava}, \
         light_emission: {light_emission}, light_dampening: {light_dampening}, dark_faces: {dark_faces:#x}, \
-        sturdy_faces: {sturdy_faces:#x}, center_faces: {center_faces:#x}, collision: &SHAPE_{shape} }}"
+        partial_faces: {partial_faces}, sturdy_faces: {sturdy_faces:#x}, center_faces: {center_faces:#x}, collision: &SHAPE_{shape} }}"
     )
 }
 
@@ -218,6 +236,7 @@ mod tests {
             light_emission: 0,
             light_dampening: 15,
             dark_faces: 0,
+            partial_faces: (shape == 1).then_some(0),
             sturdy_faces: 0x3f,
             center_faces: 0x3f,
             shape,
@@ -228,6 +247,7 @@ mod tests {
     fn equal_states_share_their_facts() {
         let facts = Facts {
             shapes: vec![Vec::new(), vec![[0.0, 0.0, 0.0, 1.0, 0.0625, 1.0]]],
+            faces: vec![[[0x00FF; 16]; 6]],
             states: vec![state(1), state(0), state(1)],
             blocks: vec![Block {
                 hardness: 1.5,
@@ -246,7 +266,11 @@ mod tests {
 
         assert!(code.contains("STATE_KINDS: [u16; 3] = [\n    0, 1, 0,\n]"));
         assert!(code.contains("KINDS: [StateFacts; 2]"));
-        assert!(code.contains("light_dampening: 15, dark_faces: 0x0, sturdy_faces: 0x3f"));
+        for faces in ["None", "Some(&FACES_0)"] {
+            let expected = format!("dark_faces: 0x0, partial_faces: {faces}, sturdy_faces: 0x3f");
+            assert!(code.contains(&expected));
+        }
+        assert!(code.contains("static FACES_0: [Face; 6] = [\n    [0xff, 0xff,"));
         assert!(code.contains("static SHAPE_0: [Aabb; 0] = [];"));
         assert!(code.contains("    Aabb::new([0.0, 0.0, 0.0], [1.0, 0.0625, 1.0]),\n];"));
         assert!(code.contains("BlockFacts { hardness: 1.5, needs_tool: true, friction: 0.6, item: 7, entity_type: None,"));
