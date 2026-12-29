@@ -5,7 +5,7 @@ use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use waterlemon_config::{Config, LogLevel, Logging, Network, Players, Status};
+use waterlemon_config::{Config, Generator, LogLevel, Logging, Network, Players, Status, World};
 
 /// Writes a test configuration file and returns its path.
 fn config_file(name: &str, content: &[u8]) -> PathBuf {
@@ -57,6 +57,9 @@ fn every_setting_of_the_created_file_can_be_changed() {
         ("online_mode = true", "online_mode = false"),
         ("max = 100", "max = 5"),
         ("view_distance = 10", "view_distance = 32"),
+        (r#"directory = "world""#, r"directory = 'C:\my\world'"),
+        (r#"generator = "terrain""#, r#"generator = "flat""#),
+        (r#"seed = """#, "seed = -7"),
         (r#"motd = "A Waterlemon server""#, r#"motd = "Zażółć""#),
         (r#"level = "info""#, r#"level = "debug""#),
     ] {
@@ -71,6 +74,11 @@ fn every_setting_of_the_created_file_can_be_changed() {
         players: Players {
             max: 5,
             view_distance: 32,
+        },
+        world: World {
+            directory: r"C:\my\world".into(),
+            generator: Generator::Flat,
+            seed: Some(-7),
         },
         status: Status {
             motd: "Zażółć".into(),
@@ -124,6 +132,9 @@ fn omitted_settings_use_defaults() {
     );
     assert_eq!(config.players.max, 100);
     assert_eq!(config.players.view_distance, 10);
+    assert_eq!(config.world.directory, Path::new("world"));
+    assert_eq!(config.world.generator, Generator::Terrain);
+    assert_eq!(config.world.seed, None);
     assert_eq!(config.status.motd, "A Waterlemon server");
     assert_eq!(config.logging.level, LogLevel::Info);
 }
@@ -137,6 +148,25 @@ fn address_can_be_a_host_name_or_an_ip() {
         let config = Config::load(&path).expect("valid file");
 
         assert_eq!(config.network.address.to_string(), address);
+    }
+}
+
+#[test]
+fn seed_can_be_a_number_or_a_text() {
+    for (seed, expected) in [
+        ("5", Some(5)),
+        ("'-6'", Some(-6)),
+        ("' 9223372036854775807 '", Some(i64::MAX)),
+        ("'  '", None),
+        // Results of `String.hashCode` in Java.
+        ("'hello'", Some(99_162_322)),
+        ("'Waterlemon seed'", Some(-12_292_171)),
+        ("'zażółć 🍉'", Some(1_000_677_098)),
+    ] {
+        let content = format!("[world]\nseed = {seed}\n");
+        let path = config_file("seed.toml", content.as_bytes());
+        let config = Config::load(&path).expect("valid file");
+        assert_eq!(config.world.seed, expected, "{seed}");
     }
 }
 
@@ -156,6 +186,22 @@ fn invalid_settings_are_rejected_with_location_and_reason() {
             "players_key",
             "[players]\nmx = 1\n".into(),
             ["line 2", "mx"],
+        ),
+        ("world_key", "[world]\nsed = 1\n".into(), ["line 2", "sed"]),
+        (
+            "seed",
+            "[world]\nseed = 1.5\n".into(),
+            ["line 2", "a number or a text"],
+        ),
+        (
+            "generator",
+            "[world]\ngenerator = \"void\"\n".into(),
+            ["line 2", "terrain"],
+        ),
+        (
+            "directory",
+            "[world]\ndirectory = \"\"\n".into(),
+            ["line 2", "empty"],
         ),
         (
             "status_key",

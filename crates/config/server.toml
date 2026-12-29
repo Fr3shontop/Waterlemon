@@ -24,6 +24,20 @@ max = 100
 # Twice the distance means about four times as many chunks for every player.
 view_distance = 10
 
+[world]
+# The directory of the world. It is created if it does not exist.
+# A relative path starts in the directory in which the server was started.
+# On Windows write C:/Worlds/one or 'C:\Worlds\one' in single quotes.
+directory = "world"
+
+# How a new world looks: "terrain" with hills, forests and seas, or "flat".
+# An existing world is not changed by this and the next setting.
+generator = "terrain"
+
+# New worlds with the same seed have the same terrain. A number or any text.
+# Empty for a random seed.
+seed = ""
+
 [status]
 # The text under the server name in the server list of the game.
 motd = "A Waterlemon server"

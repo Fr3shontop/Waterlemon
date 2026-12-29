@@ -1,11 +1,12 @@
 //! Loading and validating the server configuration.
 
+use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
-use serde::de::Error as _;
+use serde::de::{Error as _, Visitor};
 use serde::{Deserialize, Deserializer};
 
 /// The default settings with descriptions for the administrator.
@@ -20,6 +21,7 @@ const DEFAULT_FILE: &str = include_str!("../server.toml");
 pub struct Config {
     pub network: Network,
     pub players: Players,
+    pub world: World,
     pub status: Status,
     pub logging: Logging,
 }
@@ -64,6 +66,38 @@ impl Default for Players {
             view_distance: 10,
         }
     }
+}
+
+/// The `[world]` section.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct World {
+    /// Where the world is or gets created.
+    #[serde(deserialize_with = "directory")]
+    pub directory: PathBuf,
+    /// Only for a new world.
+    pub generator: Generator,
+    /// Only for a new world. `None` stands for a random seed.
+    #[serde(deserialize_with = "seed")]
+    pub seed: Option<i64>,
+}
+
+impl Default for World {
+    fn default() -> Self {
+        Self {
+            directory: "world".into(),
+            generator: Generator::Terrain,
+            seed: None,
+        }
+    }
+}
+
+/// How the chunks of a new world look.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Generator {
+    Terrain,
+    Flat,
 }
 
 /// The `[status]` section: what the client's server list shows.
@@ -163,6 +197,48 @@ fn address<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Erro
             "invalid address `{text}`: expected a host name or IP address and a port, e.g. `0.0.0.0:25565`"
         )))
     }
+}
+
+fn directory<'de, D: Deserializer<'de>>(deserializer: D) -> Result<PathBuf, D::Error> {
+    let path = PathBuf::deserialize(deserializer)?;
+    if path.as_os_str().is_empty() {
+        return Err(D::Error::custom("the directory must not be empty"));
+    }
+    Ok(path)
+}
+
+/// Reads a seed. Like in vanilla, a text that is not a number stands for its
+/// hash.
+fn seed<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<i64>, D::Error> {
+    struct Seed;
+
+    impl Visitor<'_> for Seed {
+        type Value = Option<i64>;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a number or a text")
+        }
+
+        fn visit_i64<E>(self, number: i64) -> Result<Self::Value, E> {
+            Ok(Some(number))
+        }
+
+        fn visit_str<E>(self, text: &str) -> Result<Self::Value, E> {
+            let text = text.trim();
+            if text.is_empty() {
+                return Ok(None);
+            }
+            Ok(Some(text.parse().unwrap_or_else(|_| {
+                // `String.hashCode` in Java.
+                let hash = text.encode_utf16().fold(0_i32, |hash, unit| {
+                    hash.wrapping_mul(31).wrapping_add(unit.into())
+                });
+                hash.into()
+            })))
+        }
+    }
+
+    deserializer.deserialize_any(Seed)
 }
 
 /// Reads a number from `MIN` to `MAX`, which must fit into `T`.
