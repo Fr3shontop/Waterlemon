@@ -13,6 +13,7 @@ mod game;
 mod health;
 mod inventory;
 mod item;
+mod metrics;
 mod movement;
 mod nbt;
 mod physics;
@@ -34,7 +35,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc;
-use tracing::warn;
+use tracing::{debug, warn};
 use waterlemon_common::{ChunkPos, GameProfile};
 use waterlemon_protocol::EncodeError;
 use waterlemon_protocol::play::{Clientbound, GameMode, Serverbound};
@@ -42,6 +43,7 @@ use waterlemon_world::{Chunk, Dimension, Level, Storage, StorageError};
 
 use crate::chunk_packet::encode_chunk;
 use crate::game::Game;
+use crate::metrics::TickMetrics;
 
 /// Vanilla has 20 ticks per second as well.
 const TICK: Duration = Duration::from_millis(50);
@@ -171,9 +173,18 @@ fn run(mut game: Game, stop: &Receiver<Infallible>) -> Result<(), GameError> {
 }
 
 fn run_ticks(game: &mut Game, stop: &Receiver<Infallible>) {
+    let mut metrics = TickMetrics::default();
     let mut next = Instant::now();
     while stop.try_recv() == Err(TryRecvError::Empty) {
+        let start = Instant::now();
         game.tick();
+        let delay = start.saturating_duration_since(next);
+        if let Some(report) = metrics.add(delay, start.elapsed()) {
+            debug!(
+                average = ?report.average, longest = ?report.longest,
+                longest_delay = ?report.longest_delay, "the ticks of the last minute"
+            );
+        }
         next += TICK;
         let now = Instant::now();
         let delay = now.saturating_duration_since(next);

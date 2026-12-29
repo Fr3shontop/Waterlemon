@@ -122,7 +122,7 @@
 ## Stage 7 — Tick loop and game mechanics
 
 - [ ] Design a controlled tick loop.
-- [ ] Add tick time and delay metrics.
+- [x] Add tick time and delay metrics.
 - [ ] Implement basic block updates.
 - [ ] Implement player interactions with blocks.
 - [ ] Implement basic entities.
