@@ -107,15 +107,15 @@
 
 ## Stage 6 — World saving and chunk generation
 
-- [ ] Implement the Anvil region format as required by the version.
-- [ ] Implement reading and writing chunks.
-- [ ] Add safe atomic writes or an equivalent data protection mechanism.
-- [ ] Implement a basic terrain generator.
-- [ ] Implement chunk loading and unloading.
-- [ ] Add bounded queues for generation and saving.
-- [ ] Move expensive computation out of the critical Tokio path.
-- [ ] Add tests for restarts and data durability.
-- [ ] Add tests for corrupted region files.
+- [x] Implement the Anvil region format as required by the version.
+- [x] Implement reading and writing chunks.
+- [x] Add safe atomic writes or an equivalent data protection mechanism.
+- [x] Implement a basic terrain generator.
+- [x] Implement chunk loading and unloading.
+- [x] Add bounded queues for generation and saving.
+- [x] Move expensive computation out of the critical Tokio path.
+- [x] Add tests for restarts and data durability.
+- [x] Add tests for corrupted region files.
 
 **Acceptance:** the world saves and loads after a restart; corrupted data is handled without a panic and without silently overwriting the whole world.
 

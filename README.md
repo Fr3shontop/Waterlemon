@@ -8,7 +8,7 @@ Waterlemon is an independent server engine for Minecraft: Java Edition 26.3, wri
 
 ## Status
 
-The project is at an early stage. Players can join with the official client and walk around, but **there is only a flat test world** without terrain, saving and game mechanics, and the players do not see each other yet. [TASK.md](TASK.md) tracks the progress.
+The project is at an early stage. Players can join with the official client and explore a world with simple terrain, which is saved in the format of vanilla. **There are no game mechanics yet**: nobody can change blocks, and the players do not see each other. [TASK.md](TASK.md) tracks the progress.
 
 | Item | Value |
 | --- | --- |
@@ -17,7 +17,7 @@ The project is at an early stage. Players can join with the official client and 
 | World data version (DataVersion) | 5023 |
 | Supported client versions | 26.3 |
 
-[Data sources](docs/protocol/data-sources.md) explains where these numbers come from. [Configuration and Play](docs/protocol/configuration-and-play.md) describes what works and how it was verified.
+[Data sources](docs/protocol/data-sources.md) explains where these numbers come from. [Configuration and Play](docs/protocol/configuration-and-play.md) and [The world](docs/architecture/world.md) describe what works and how it was verified.
 
 Bedrock Edition and compatibility with Bukkit, Spigot, Paper, Fabric and Forge are out of scope for the first stages.
 
@@ -41,6 +41,9 @@ The first start creates `server.toml` in the current directory. The file is the 
 | `network.online_mode` | `true` | whether Mojang must confirm the account of every player |
 | `players.max` | `100` | how many players can play at the same time |
 | `players.view_distance` | `10` | how far players see, in chunks |
+| `world.directory` | `"world"` | where the world is saved |
+| `world.generator` | `"terrain"` | how a new world looks: `"terrain"` or `"flat"` |
+| `world.seed` | `""` | a number or text for the terrain of a new world, empty for a random one |
 | `status.motd` | `"A Waterlemon server"` | the text in the server list |
 | `logging.level` | `"info"` | how much to log |
 
@@ -56,6 +59,7 @@ cargo run -- --help
 ## Documentation
 
 - [Architecture](docs/architecture/overview.md)
+- [The world: files, light and terrain](docs/architecture/world.md)
 - [Data sources for 26.3](docs/protocol/data-sources.md)
 - [Handshake and Status](docs/protocol/handshake-and-status.md)
 - [Login](docs/protocol/login.md)

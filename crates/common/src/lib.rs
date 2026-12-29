@@ -10,6 +10,8 @@ pub struct GameVersion {
     pub name: &'static str,
     /// Network protocol number.
     pub protocol: i32,
+    /// The version of saved worlds, called `DataVersion` in the files.
+    pub data_version: i32,
 }
 
 /// The game version this server targets.
@@ -19,6 +21,7 @@ pub struct GameVersion {
 pub const TARGET_VERSION: GameVersion = GameVersion {
     name: "26.3",
     protocol: 777,
+    data_version: 5023,
 };
 
 /// A player's identity.

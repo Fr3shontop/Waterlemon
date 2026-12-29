@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
+use tokio::sync::mpsc::channel;
 use tokio::time::{Instant, sleep, timeout};
 use waterlemon_networking::{Authentication, Server};
 
@@ -227,9 +228,12 @@ async fn exchange_lossy(address: SocketAddr, host: u8) -> Vec<u8> {
 
 #[tokio::test]
 async fn localhost_means_ipv4_like_for_the_client() {
-    let server = Server::bind("localhost:0", settings(Authentication::Offline, 20))
-        .await
-        .expect("a free port");
+    let server = Server::bind(
+        "localhost:0",
+        settings(Authentication::Offline, 20, channel(1).0),
+    )
+    .await
+    .expect("a free port");
 
     assert_eq!(server.local_address().ip().to_string(), "127.0.0.1");
 }
@@ -239,17 +243,20 @@ async fn occupied_port_is_reported_with_the_address() {
     let occupied = TcpListener::bind("127.0.0.1:0").await.expect("a free port");
     let address = occupied.local_addr().expect("a bound socket").to_string();
 
-    let error = Server::bind(&address, settings(Authentication::Offline, 20))
-        .await
-        .err()
-        .expect("the port is taken");
+    let error = Server::bind(
+        &address,
+        settings(Authentication::Offline, 20, channel(1).0),
+    )
+    .await
+    .err()
+    .expect("the port is taken");
 
     assert!(error.to_string().contains(&address), "{error}");
 }
 
 #[tokio::test]
 async fn status_too_long_for_the_client_is_reported_before_listening() {
-    let mut settings = settings(Authentication::Offline, 20);
+    let mut settings = settings(Authentication::Offline, 20, channel(1).0);
     settings.status.description = "a".repeat(40_000);
 
     assert!(Server::bind("127.0.0.1:0", settings).await.is_err());

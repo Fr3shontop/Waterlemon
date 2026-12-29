@@ -10,13 +10,15 @@ use std::sync::Arc;
 
 use tokio::runtime::Runtime;
 use tokio::signal::ctrl_c;
-use tracing::{Level, info, warn};
+use tokio::sync::mpsc::Sender;
+use tracing::{error, info, warn};
 use waterlemon_auth::{DISCOVERY_URL, KeyError, ServerKey, SessionService};
 use waterlemon_common::TARGET_VERSION;
 use waterlemon_config::{Config, ConfigError, LogLevel};
+use waterlemon_gameplay::{GameError, GameThread, NewPlayer};
 use waterlemon_networking::{Authentication, BindError, Server, Settings};
 use waterlemon_protocol::status::{Players, ServerStatus, Version};
-use waterlemon_world::World;
+use waterlemon_world::{Generator, Level, Storage, StorageError};
 
 use crate::cli::Command;
 
@@ -33,6 +35,12 @@ const USAGE_ERROR: u8 = 2;
 enum ServerError {
     #[error(transparent)]
     Config(#[from] ConfigError),
+    #[error("the system does not provide random numbers")]
+    Random(#[from] getrandom::Error),
+    #[error("cannot open the world")]
+    World(#[from] StorageError),
+    #[error(transparent)]
+    Game(#[from] GameError),
     #[error("cannot start the async runtime")]
     Runtime(#[source] io::Error),
     #[error(transparent)]
@@ -88,9 +96,42 @@ fn run(config_path: Option<&Path>) -> Result<(), ServerError> {
         info!(%path, "configuration loaded");
     }
 
-    Runtime::new()
-        .map_err(ServerError::Runtime)?
-        .block_on(serve(config))
+    let (storage, level) = open_world(&config.world)?;
+    let settings = waterlemon_gameplay::Settings {
+        view_distance: config.players.view_distance,
+        max_players: config.players.max,
+        online_mode: config.network.online_mode,
+    };
+    let (game, players) = GameThread::start(storage, level, settings)?;
+    let served = Runtime::new()
+        .map_err(ServerError::Runtime)
+        .and_then(|runtime| runtime.block_on(serve(config, players)));
+    // Saves the world in any case.
+    let stopped = game.stop();
+    if let (Err(_), Err(error)) = (&served, &stopped) {
+        // Only the first error is returned.
+        error!(%error, "the game did not end correctly");
+    }
+    served?;
+    stopped?;
+    info!("stopped");
+    Ok(())
+}
+
+/// Opens the configured world or creates it.
+fn open_world(config: &waterlemon_config::World) -> Result<(Storage, Level), ServerError> {
+    let seed = match config.seed {
+        Some(seed) => seed,
+        None => getrandom::u64()?.cast_signed(),
+    };
+    let generator = match config.generator {
+        waterlemon_config::Generator::Terrain => Generator::Terrain { seed },
+        waterlemon_config::Generator::Flat => Generator::Flat,
+    };
+    let (storage, level) = Storage::open(&config.directory, generator)?;
+    let path = config.directory.display();
+    info!(%path, generator = ?level.generator, "world opened");
+    Ok((storage, level))
 }
 
 fn authentication(online_mode: bool) -> Result<Authentication, KeyError> {
@@ -105,8 +146,8 @@ fn authentication(online_mode: bool) -> Result<Authentication, KeyError> {
     }
 }
 
-/// Serves clients until Ctrl+C.
-async fn serve(config: Config) -> Result<(), ServerError> {
+/// Serves clients until Ctrl+C or the end of the game.
+async fn serve(config: Config, players: Sender<NewPlayer>) -> Result<(), ServerError> {
     let status = ServerStatus {
         version: Version {
             name: TARGET_VERSION.name.into(),
@@ -121,21 +162,26 @@ async fn serve(config: Config) -> Result<(), ServerError> {
     let settings = Settings {
         status,
         authentication: authentication(config.network.online_mode)?,
-        world: World::flat(),
-        view_distance: config.players.view_distance,
+        game: players.clone(),
     };
     let server = Server::bind(&config.network.address, settings).await?;
     info!("listening on {}", server.local_address());
 
     let stop = async {
-        let result = ctrl_c().await;
+        let result = tokio::select! {
+            result = ctrl_c() => result,
+            // Only after a mistake in the server.
+            () = players.closed() => Ok(()),
+        };
         info!("stopping");
         result
     };
     server.run(stop).await.map_err(ServerError::Signal)
 }
 
-fn max_level(level: LogLevel) -> Level {
+fn max_level(level: LogLevel) -> tracing::Level {
+    use tracing::Level;
+
     match level {
         LogLevel::Error => Level::ERROR,
         LogLevel::Warn => Level::WARN,

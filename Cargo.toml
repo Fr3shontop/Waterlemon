@@ -13,6 +13,7 @@ waterlemon-auth = { path = "crates/auth" }
 waterlemon-common = { path = "crates/common" }
 waterlemon-config = { path = "crates/config" }
 waterlemon-data = { path = "crates/data" }
+waterlemon-gameplay = { path = "crates/gameplay" }
 waterlemon-networking = { path = "crates/networking" }
 waterlemon-nbt = { path = "crates/nbt" }
 waterlemon-protocol = { path = "crates/protocol" }
@@ -29,6 +30,7 @@ rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha1 = "0.11.0"
+tempfile = "3.27.0"
 thiserror = "2.0.27"
 tokio = "1.55.1"
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }

@@ -47,8 +47,8 @@ pub enum ConnectionError {
     ServerFull,
     #[error("the client does not have the vanilla data of this version")]
     NoVanillaPack,
-    #[error("the client moved to a position that does not exist")]
-    InvalidMovement,
+    #[error("the game does not accept players any more")]
+    GameEnded,
     #[error("the client did not answer the keep alive correctly")]
     NoKeepAlive,
     #[error("the session had to end: {0}")]
@@ -73,6 +73,22 @@ pub enum ConnectionError {
     Random(#[from] getrandom::Error),
     #[error("a background task failed: {0}")]
     Task(#[from] tokio::task::JoinError),
+}
+
+/// Prepares packets for a connection. Does not need the connection itself, so
+/// that this can happen in another thread.
+#[derive(Clone, Copy)]
+pub struct Framing {
+    compression_threshold: Option<usize>,
+}
+
+impl Framing {
+    pub fn frame(self, packet: &[u8]) -> Result<Vec<u8>, ConnectionError> {
+        Ok(match self.compression_threshold {
+            Some(threshold) => frame::encode(&compression::encode(packet, threshold)?)?,
+            None => frame::encode(packet)?,
+        })
+    }
 }
 
 /// Turns a byte stream into packets.
@@ -153,10 +169,19 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Connection<S> {
     /// Sends a packet. The connection is useless after an error or if the returned
     /// future is dropped.
     pub async fn send(&mut self, packet: &[u8]) -> Result<(), ConnectionError> {
-        let mut bytes = match self.compression_threshold {
-            Some(threshold) => frame::encode(&compression::encode(packet, threshold)?)?,
-            None => frame::encode(packet)?,
-        };
+        let frame = self.framing().frame(packet)?;
+        self.send_frames(frame).await
+    }
+
+    /// How packets have to be prepared for [`Self::send_frames`].
+    pub fn framing(&self) -> Framing {
+        Framing {
+            compression_threshold: self.compression_threshold,
+        }
+    }
+
+    /// Like [`Self::send`] for any number of prepared packets.
+    pub async fn send_frames(&mut self, mut bytes: Vec<u8>) -> Result<(), ConnectionError> {
         if let Some((encryptor, _)) = &mut self.ciphers {
             encryptor.encrypt(&mut bytes);
         }

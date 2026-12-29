@@ -6,8 +6,10 @@ use proptest::prelude::*;
 use uuid::uuid;
 use waterlemon_common::{ChunkPos, GameProfile, ProfileProperty, Rotation, Vec3};
 use waterlemon_data::synchronized;
-use waterlemon_nbt::Tag;
-use waterlemon_protocol::chunk::{ChunkData, SECTION_BLOCKS, Section};
+use waterlemon_nbt::{Compound, Tag};
+use waterlemon_protocol::chunk::{
+    BlockEntity, Chunk, Light, SECTION_BIOMES, SECTION_LIGHT_BYTES, Section, Values,
+};
 use waterlemon_protocol::configuration::{self, KnownPack};
 use waterlemon_protocol::play::{self, Clientbound, GameMode, Login, Movement, Serverbound};
 use waterlemon_protocol::text::Translation;
@@ -229,47 +231,105 @@ fn message_with_arguments_matches_vanilla() {
     assert_eq!(read(&packet[1..]), read(vanilla));
 }
 
-/// The reference packet has one section of every kind: four layers, 4 and 5
-/// bits per block, numeric IDs without a palette and only air.
+/// The reference packet has sections with every number of bits, different height
+/// maps, block entities and light.
 #[test]
 fn chunk_matches_vanilla() {
-    const PLAINS: u16 = 41;
-    let section = |block: &dyn Fn(usize) -> usize| {
-        let blocks: Vec<_> = (0..SECTION_BLOCKS)
-            .map(|index| u16::try_from(block(index)).expect("a small ID"))
-            .collect();
-        let count = blocks.iter().filter(|block| **block != 0).count();
-        let blocks: Box<[u16; SECTION_BLOCKS]> = blocks.try_into().expect("a whole section");
-        (blocks, u16::try_from(count).expect("a small count"))
-    };
-    let layers = [0, 88, 10, 9];
-    let mut content = vec![
-        section(&|index| layers.get(index / 256).copied().unwrap_or(0)),
-        section(&|index| index % 16),
-        section(&|index| index % 17),
-        section(&|index| 1000 + index % 257),
-    ];
-    content.resize_with(24, || section(&|_| 0));
-    let sections: Vec<_> = content
-        .iter()
-        .map(|(blocks, non_air)| Section {
-            blocks,
-            non_air: *non_air,
-            biome: PLAINS,
-        })
-        .collect();
-    let mut surface = [0xFF; 2048];
-    surface[..512].fill(0);
+    fn values<const N: usize>(id: impl Fn(usize) -> usize) -> Box<[u16; N]> {
+        Box::new(std::array::from_fn(|index| {
+            u16::try_from(id(index)).expect("a small ID")
+        }))
+    }
+    fn indices<const N: usize>(index: impl Fn(usize) -> usize) -> Box<[u8; N]> {
+        Box::new(std::array::from_fn(|position| {
+            u8::try_from(index(position)).expect("a small index")
+        }))
+    }
+    const PLAINS: Values<'_, SECTION_BIOMES> = Values::One(41);
+    // The palettes of vanilla contain air and plains, even if they are not used.
+    let layers = indices(|index| [1, 2, 3, 0][(index / 256).min(3)]);
+    let first_ids: Vec<_> = (0..16).collect();
+    let first = indices(|index| index % 16);
+    let with_water: Vec<_> = (80..95).chain([0, 95, 96]).collect();
+    let water = indices(|index| index % 17 + usize::from(index % 17 >= 15));
+    let many = values(|index| 1000 + index % 257);
+    let four_biomes = indices(|index| [0, 1, 2, 4][index % 4]);
+    let all_biomes = values(|index| index);
+    let light: Box<[u8; SECTION_LIGHT_BYTES]> = Box::new(std::array::from_fn(|i| i as u8));
 
-    let data = ChunkData::encode(
-        &sections,
-        &[4; 256],
-        &[None, Some(surface), Some([0xFF; 2048])],
-    )
-    .expect("a valid chunk");
+    let empty = Section {
+        blocks: Values::One(0),
+        biomes: PLAINS,
+        non_air: 0,
+        fluids: 0,
+        sky_light: Light::Uniform(15),
+        block_light: Light::Uniform(0),
+    };
+    let mut sections = [empty; 24];
+    sections[0] = Section {
+        blocks: Values::Few {
+            palette: &[0, 88, 10, 9],
+            indices: &layers,
+        },
+        non_air: 768,
+        sky_light: Light::Uniform(0),
+        ..empty
+    };
+    sections[1] = Section {
+        blocks: Values::Few {
+            palette: &first_ids,
+            indices: &first,
+        },
+        biomes: Values::Few {
+            palette: &[0, 1, 2, 41, 3],
+            indices: &four_biomes,
+        },
+        non_air: 3840,
+        sky_light: Light::Each(&light),
+        ..empty
+    };
+    sections[2] = Section {
+        blocks: Values::Few {
+            palette: &with_water,
+            indices: &water,
+        },
+        biomes: Values::Many(&all_biomes),
+        non_air: 4096,
+        fluids: 2650,
+        sky_light: Light::Uniform(7),
+        block_light: Light::Each(&light),
+    };
+    sections[3] = Section {
+        blocks: Values::Many(&many),
+        non_air: 4096,
+        ..empty
+    };
     let packet = Clientbound::Chunk {
         position: ChunkPos { x: -3, z: 200 },
-        data: &data,
+        chunk: &Chunk {
+            sections: &sections,
+            heights: [
+                &values(|column| column),
+                &values(|column| column / 2),
+                &values(|_| 3),
+            ],
+            block_entities: &[
+                BlockEntity {
+                    x: 3,
+                    y: -61,
+                    z: 15,
+                    kind: 1,
+                    data: Compound::new(),
+                },
+                BlockEntity {
+                    x: 15,
+                    y: 319,
+                    z: 0,
+                    kind: 8,
+                    data: Compound::from([("a".into(), Tag::Int(7))]),
+                },
+            ],
+        },
     }
     .encode()
     .expect("a valid packet");

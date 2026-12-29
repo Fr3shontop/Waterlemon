@@ -11,6 +11,7 @@ name = "waterlemon"
 path = "src/main.rs"
 
 [dependencies]
+getrandom.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal"] }
 tracing.workspace = true
@@ -18,6 +19,7 @@ tracing-subscriber.workspace = true
 waterlemon-auth.workspace = true
 waterlemon-common.workspace = true
 waterlemon-config.workspace = true
+waterlemon-gameplay.workspace = true
 waterlemon-networking.workspace = true
 waterlemon-protocol.workspace = true
 waterlemon-world.workspace = true

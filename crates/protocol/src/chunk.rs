@@ -1,135 +1,209 @@
-//! The content of a chunk packet.
+//! The content of chunks as the client gets it.
 
-use std::collections::HashMap;
+use std::ops::RangeInclusive;
+
+use waterlemon_nbt::{Compound, Tag};
 
 use crate::writer::{EncodeError, Writer};
 
 /// Blocks in a section: 16 layers of 16 rows with 16 blocks.
 pub const SECTION_BLOCKS: usize = 4096;
+/// Biomes in a section, one for every cube with 4 blocks in each direction.
+pub const SECTION_BIOMES: usize = 64;
 /// Bytes with the light of a section, 4 bits per block.
 pub const SECTION_LIGHT_BYTES: usize = 2048;
 
 /// Bits of a block state without a palette, enough for the 35,723 states.
 const STATE_BITS: u32 = 16;
-/// The longest palette. Sections with more different states have none.
-const MAX_PALETTE_LENGTH: usize = 256;
-/// The heightmaps that vanilla sends: `WORLD_SURFACE`, `MOTION_BLOCKING` and
+/// Bits of a biome without a palette, enough for the 67 biomes.
+const BIOME_BITS: u32 = 7;
+/// Vanilla sends the heightmaps `WORLD_SURFACE`, `MOTION_BLOCKING` and
 /// `MOTION_BLOCKING_NO_LEAVES`.
 const HEIGHTMAPS: [i32; 3] = [1, 4, 5];
 /// Bounds lists that the server fills itself.
 const MAX_ELEMENTS: usize = 1 << 21;
 
-/// A cube of 16 blocks in every direction.
-#[derive(Debug)]
-pub struct Section<'a> {
-    /// IDs of the block states, ordered by Y, then Z, then X.
-    pub blocks: &'a [u16; SECTION_BLOCKS],
-    /// The number of blocks that are not air.
-    pub non_air: u16,
-    /// ID of the biome of the whole section.
-    pub biome: u16,
+/// `N` numeric IDs. Different forms need different amounts of work.
+#[derive(Debug, Clone, Copy)]
+pub enum Values<'a, const N: usize> {
+    /// All IDs are equal.
+    One(u16),
+    /// Positions in a palette with at most 256 IDs.
+    Few {
+        palette: &'a [u16],
+        indices: &'a [u8; N],
+    },
+    Many(&'a [u16; N]),
 }
 
-/// The encoded content of a chunk. It does not depend on the position, so equal
-/// chunks can share it.
-#[derive(Debug)]
-pub struct ChunkData(pub(crate) Vec<u8>);
+/// The light of a section, 4 bits per block, the first one in the lower half of
+/// the first byte.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Light<'a> {
+    Uniform(u8),
+    Each(&'a [u8; SECTION_LIGHT_BYTES]),
+}
 
-impl ChunkData {
-    /// `sections` go from the bottom of the world to its top.
-    ///
-    /// `heights` has the number of blocks from the bottom of the world up to
-    /// the highest one in every column, ordered by Z, then X. It is used for
-    /// all heightmaps, so the chunk must not contain blocks that only some of
-    /// them count, e.g. leaves.
-    ///
-    /// `sky_light` starts one section below the world. `None` is complete
-    /// darkness. Sections above the last one are fully lit. There is no light
-    /// from blocks.
-    pub fn encode(
-        sections: &[Section<'_>],
-        heights: &[u16; 256],
-        sky_light: &[Option<[u8; SECTION_LIGHT_BYTES]>],
-    ) -> Result<Self, EncodeError> {
-        let mut writer = Writer::default();
+/// A cube of 16 blocks in every direction. Everything is ordered by Y, then Z,
+/// then X.
+#[derive(Debug, Clone, Copy)]
+pub struct Section<'a> {
+    pub blocks: Values<'a, SECTION_BLOCKS>,
+    pub biomes: Values<'a, SECTION_BIOMES>,
+    /// The number of blocks that are not air.
+    pub non_air: u16,
+    /// The number of blocks with a fluid.
+    pub fluids: u16,
+    pub sky_light: Light<'a>,
+    pub block_light: Light<'a>,
+}
 
+/// A block with additional data, e.g. a sign.
+#[derive(Debug, Clone)]
+pub struct BlockEntity {
+    /// From 0 to 15.
+    pub x: u8,
+    pub y: i16,
+    /// From 0 to 15.
+    pub z: u8,
+    /// ID in the registry `minecraft:block_entity_type`.
+    pub kind: u16,
+    /// The part of the data that clients may see.
+    pub data: Compound,
+}
+
+/// A chunk without its position.
+#[derive(Debug, Clone, Copy)]
+pub struct Chunk<'a> {
+    /// From the bottom of the world to its top.
+    pub sections: &'a [Section<'a>],
+    /// The number of layers from the bottom of the world up to the highest block
+    /// in every column, ordered by Z, then X. First of all blocks, then of those
+    /// that stop movement and at last without leaves.
+    pub heights: [&'a [u16; 256]; 3],
+    pub block_entities: &'a [BlockEntity],
+}
+
+impl Chunk<'_> {
+    pub(crate) fn write(&self, writer: &mut Writer) -> Result<(), EncodeError> {
         // From 0 to the height of the world, both included.
-        let height_bits = bits_for(sections.len() * 16 + 1);
-        let heights = pack(heights.iter().copied(), height_bits);
+        let height_bits = bits_for(self.sections.len() * 16 + 1);
         writer.count(HEIGHTMAPS.len(), MAX_ELEMENTS)?;
-        for heightmap in HEIGHTMAPS {
+        for (heightmap, heights) in HEIGHTMAPS.into_iter().zip(self.heights) {
             writer.var_int(heightmap);
+            let heights = pack(heights.iter().copied(), height_bits);
             writer.count(heights.len(), MAX_ELEMENTS)?;
             writer.longs(&heights);
         }
 
         let mut blocks = Writer::default();
-        for section in sections {
+        for section in self.sections {
             blocks.u16(section.non_air);
-            // The number of blocks with a fluid. Nothing places them yet.
-            blocks.u16(0);
-            write_blocks(&mut blocks, section.blocks)?;
-            // Zero bits per biome: a single one for the whole section.
-            blocks.u8(0);
-            blocks.var_int(section.biome.into());
+            blocks.u16(section.fluids);
+            // Palettes with up to 8 bits for blocks and 3 bits for biomes.
+            write_values(&mut blocks, section.blocks, 4..=8, STATE_BITS)?;
+            write_values(&mut blocks, section.biomes, 1..=3, BIOME_BITS)?;
         }
         writer.byte_array(&blocks.finish())?;
-        // Block entities.
-        writer.count(0, 0)?;
 
-        let sections_with = |is_lit: bool| {
-            let mut mask = vec![0; sky_light.len().div_ceil(8)];
-            for (index, light) in sky_light.iter().enumerate() {
-                mask[index / 8] |= u8::from(light.is_some() == is_lit) << (index % 8);
+        writer.count(self.block_entities.len(), MAX_ELEMENTS)?;
+        for entity in self.block_entities {
+            writer.u8(entity.x << 4 | entity.z & 15);
+            writer.u16(entity.y.cast_unsigned());
+            writer.var_int(entity.kind.into());
+            if entity.data.is_empty() {
+                // The tag that only marks the end.
+                writer.u8(0);
+            } else {
+                writer.nbt(&Tag::Compound(entity.data.clone()))?;
             }
-            while mask.last() == Some(&0) {
-                mask.pop();
-            }
-            mask
+        }
+        self.write_light(writer)
+    }
+
+    /// Writes the light of the section below the world and all others up to the
+    /// one above the highest section that is not empty. The client knows that
+    /// it is bright above.
+    pub(crate) fn write_light(&self, writer: &mut Writer) -> Result<(), EncodeError> {
+        let is_empty = |section: &Section<'_>| {
+            section.non_air == 0
+                && section.sky_light == Light::Uniform(15)
+                && section.block_light == Light::Uniform(0)
         };
+        let used = self.sections.iter().rposition(|section| !is_empty(section));
+        let used = used.map_or(0, |highest| highest + 1);
+        // Below the world, inside and above the highest section.
+        let mut sky = vec![Light::Uniform(0)];
+        let mut lamps = vec![Light::Uniform(0)];
+        for section in &self.sections[..used] {
+            sky.push(section.sky_light);
+            lamps.push(section.block_light);
+        }
+        sky.push(Light::Uniform(15));
+        lamps.push(Light::Uniform(0));
+
         // Sections with sky light, with block light, without sky light and
         // without block light.
-        writer.byte_array(&sections_with(true))?;
-        writer.byte_array(&[])?;
-        writer.byte_array(&sections_with(false))?;
-        writer.byte_array(&[])?;
-        writer.count(sky_light.iter().flatten().count(), MAX_ELEMENTS)?;
-        for light in sky_light.iter().flatten() {
-            writer.byte_array(light)?;
+        for is_dark in [false, true] {
+            for light in [&sky, &lamps] {
+                let mut mask = vec![0; light.len().div_ceil(8)];
+                for (index, light) in light.iter().enumerate() {
+                    let matches = (*light == Light::Uniform(0)) == is_dark;
+                    mask[index / 8] |= u8::from(matches) << (index % 8);
+                }
+                while mask.last() == Some(&0) {
+                    mask.pop();
+                }
+                writer.byte_array(&mask)?;
+            }
         }
-        writer.count(0, 0)?;
-        Ok(Self(writer.finish()))
+        for light in [&sky, &lamps] {
+            let lit = light.iter().filter(|light| **light != Light::Uniform(0));
+            writer.count(lit.clone().count(), MAX_ELEMENTS)?;
+            for light in lit {
+                match light {
+                    Light::Uniform(level) => {
+                        writer.byte_array(&[level << 4 | level; SECTION_LIGHT_BYTES])?;
+                    }
+                    Light::Each(levels) => writer.byte_array(&levels[..])?,
+                }
+            }
+        }
+        Ok(())
     }
 }
 
-/// Writes the block states with as few bits as the format allows.
-fn write_blocks(writer: &mut Writer, blocks: &[u16; SECTION_BLOCKS]) -> Result<(), EncodeError> {
-    let mut palette = Vec::new();
-    let mut indices = HashMap::new();
-    for block in blocks {
-        indices.entry(*block).or_insert_with(|| {
-            palette.push(*block);
-            // At most 4096 different blocks.
-            (palette.len() - 1) as u16
-        });
-    }
-    match palette[..] {
-        [block] => {
+/// Writes IDs with as few bits as the format allows. `palette_bits` are the
+/// sizes for which there is a palette.
+fn write_values<const N: usize>(
+    writer: &mut Writer,
+    values: Values<'_, N>,
+    palette_bits: RangeInclusive<u32>,
+    direct_bits: u32,
+) -> Result<(), EncodeError> {
+    match values {
+        Values::One(id) => {
             writer.u8(0);
-            writer.var_int(block.into());
+            writer.var_int(id.into());
         }
-        _ if palette.len() <= MAX_PALETTE_LENGTH => {
-            let bits = bits_for(palette.len()).max(4);
-            writer.u8(bits as u8);
-            writer.count(palette.len(), MAX_PALETTE_LENGTH)?;
-            for block in &palette {
-                writer.var_int((*block).into());
+        Values::Few { palette, indices } => {
+            let bits = bits_for(palette.len()).max(*palette_bits.start());
+            if bits <= *palette_bits.end() {
+                writer.u8(bits as u8);
+                writer.count(palette.len(), MAX_ELEMENTS)?;
+                for id in palette {
+                    writer.var_int((*id).into());
+                }
+                writer.longs(&pack(indices.iter().map(|index| u16::from(*index)), bits));
+            } else {
+                writer.u8(direct_bits as u8);
+                let ids = indices.iter().map(|index| palette[usize::from(*index)]);
+                writer.longs(&pack(ids, direct_bits));
             }
-            writer.longs(&pack(blocks.iter().map(|block| indices[block]), bits));
         }
-        _ => {
-            writer.u8(STATE_BITS as u8);
-            writer.longs(&pack(blocks.iter().copied(), STATE_BITS));
+        Values::Many(ids) => {
+            writer.u8(direct_bits as u8);
+            writer.longs(&pack(ids.iter().copied(), direct_bits));
         }
     }
     Ok(())

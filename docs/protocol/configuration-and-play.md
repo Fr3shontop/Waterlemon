@@ -47,7 +47,7 @@ Other packets of the client in this state, e.g. its settings and brand, are igno
    - the number of blocks that are not air and the number of fluid blocks, both 16 bits;
    - 4096 blocks as a palette: one value without data, up to 256 values as indices with 4 to 8 bits, or the state IDs themselves with 16 bits;
    - 64 biomes in the same way.
-3. The block entities.
+3. The block entities: X and Z in one byte, Y, the type and the visible part of the data, e.g. the text of a sign. The server never tells what is in a chest.
 4. The light: four bit masks (sky, block, empty sky, empty block) as byte arrays and then 2048 bytes for every bit in the first two. Bit 0 is the section below the world.
 
 The packed values fill whole 64-bit numbers. A value never crosses the border between two numbers, and the length of the array is not sent, because the client can calculate it.
@@ -88,12 +88,12 @@ The client gets 3 seconds to read the message before the connection is closed. A
 
 ## Not supported yet
 
-- The players do not see each other and nobody can change a block.
+- The players do not see each other and nobody can change a block. The game mode is Adventure, in which the client does not try to.
 - Every other packet that a 26.3 client may send in Play is accepted and ignored.
 - The view distance that the client asks for is ignored.
 
 ## Checks
 
-- The expected bytes in the tests were written by the official 26.3 classes. That includes a chunk with every kind of palette.
+- The expected bytes in the tests were written by the official 26.3 classes. That includes a chunk with every kind of palette, block entities and light.
 - The tags are the same as those that the official server sends, including their order.
 - The unmodified official 26.3 client joined, walked and sprinted over several chunks, stayed longer than the time limit of `keep_alive`, was moved back after a jump over 300 blocks, and showed the right messages after a second login and a shutdown.

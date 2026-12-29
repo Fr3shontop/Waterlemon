@@ -5,10 +5,8 @@ mod client;
 mod configuration;
 mod connection;
 mod login;
-mod movement;
 mod players;
 mod session;
-mod view;
 
 use std::io;
 use std::net::SocketAddr;
@@ -17,15 +15,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::net::{TcpListener, TcpStream, lookup_host};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, mpsc};
 use tokio::time::{sleep, timeout};
 use tracing::{debug, warn};
 use uuid::Uuid;
 use waterlemon_auth::{ServerKey, SessionService};
+use waterlemon_gameplay::NewPlayer;
 use waterlemon_protocol::EncodeError;
-use waterlemon_protocol::chunk::{ChunkData, Section};
 use waterlemon_protocol::status::{Clientbound, ServerStatus};
-use waterlemon_world::{BlockState, Chunk, World};
 
 use crate::address_limit::AddressLimit;
 use crate::client::serve_client;
@@ -81,9 +78,8 @@ pub struct Settings {
     /// ignored.
     pub status: ServerStatus,
     pub authentication: Authentication,
-    pub world: World,
-    /// How far players see, in chunks.
-    pub view_distance: u8,
+    /// Where players join after the login.
+    pub game: mpsc::Sender<NewPlayer>,
 }
 
 /// What every connection needs.
@@ -92,8 +88,6 @@ struct Shared {
     /// Sent to every player, new after every start.
     session_id: Uuid,
     configuration: Configuration,
-    /// The encoded chunk of the world, the same at every position.
-    chunk: ChunkData,
     players: Arc<Players>,
 }
 
@@ -104,7 +98,6 @@ impl Shared {
         let shared = Self {
             session_id: uuid::Builder::from_random_bytes(session_id).into_uuid(),
             configuration: Configuration::new()?,
-            chunk: encode_chunk(settings.world.chunk())?,
             players: Players::new(settings.status.players.max),
             settings,
         };
@@ -123,8 +116,11 @@ impl Shared {
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 impl Shared {
-    fn for_tests() -> Self {
+    /// Also returns the players who join the game.
+    fn for_tests() -> (Self, mpsc::Receiver<NewPlayer>) {
         use waterlemon_protocol::status::{Players, Version};
+
+        let (game, joins) = mpsc::channel(1);
 
         let status = ServerStatus {
             version: Version {
@@ -134,36 +130,13 @@ impl Shared {
             players: Players { max: 20, online: 0 },
             description: String::new(),
         };
-        Self::new(Settings {
+        let settings = Settings {
             status,
             authentication: Authentication::Offline,
-            world: World::flat(),
-            view_distance: 2,
-        })
-        .expect("valid data")
+            game,
+        };
+        (Self::new(settings).expect("valid data"), joins)
     }
-}
-
-fn encode_chunk(chunk: &Chunk) -> Result<ChunkData, EncodeError> {
-    let blocks: Vec<_> = chunk
-        .sections()
-        .iter()
-        .map(|section| section.each_ref().map(|block| block.id()))
-        .collect();
-    let sections: Vec<_> = blocks
-        .iter()
-        .map(|blocks| {
-            let non_air = blocks
-                .iter()
-                .filter(|block| **block != BlockState::AIR.id());
-            Section {
-                blocks,
-                non_air: u16::try_from(non_air.count()).unwrap_or(u16::MAX),
-                biome: World::BIOME,
-            }
-        })
-        .collect();
-    ChunkData::encode(&sections, &chunk.heights(), &chunk.sky_light())
 }
 
 /// A server bound to its address.

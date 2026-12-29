@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes the target architecture. **So far only `server`, `config`, `common`, `protocol`, `auth`, `networking`, `nbt`, `data`, `data-generator` and `world` exist.** Every further crate is created in the stage that needs it, as planned in [TASK.md](../../TASK.md).
+This document describes the target architecture. **So far `commands`, `permissions`, `events`, `plugin-api` and `plugin-runtime` do not exist.** Every further crate is created in the stage that needs it, as planned in [TASK.md](../../TASK.md).
 
 ## Crates
 
@@ -36,7 +36,7 @@ The `config` crate lives in `crates/config` and its package is called `waterlemo
 ## The path of a packet
 
 ```text
-TCP → decryption → framing → decompression → codec → session → bounded channel → world tick
+TCP → decryption → framing → decompression → codec → session → bounded channel → game tick
 ```
 
 Every arrow is a boundary where data can be rejected. An error ends the connection of that client, not the server process. Responses travel the same path in reverse.
@@ -52,11 +52,20 @@ The official report for 26.3 lists five states: `handshake`, `status`, `login`, 
 | Work | Where it runs |
 | --- | --- |
 | Sockets, sessions, timeouts | Tokio |
-| World state changes | a single owner: the tick loop |
-| Expensive computation, e.g. chunk generation | a separate thread pool, once measurements show the need |
-| World saving | outside the tick path, with error handling |
+| Everything that happens in the world | the game thread, which owns the world and the players |
+| Reading, generating, lighting and saving chunks | up to four threads of the [world](world.md) |
+| Encoding and compressing chunks for clients | the pool for blocking work of Tokio |
 
-Modules communicate through bounded channels. Every channel must define what happens when it is full: waiting, dropping data or disconnecting the client.
+The game thread runs 20 ticks per second. It never waits for the network or the disk. Modules communicate through bounded channels:
+
+| Channel | When it is full |
+| --- | --- |
+| packets of a player → game, 256 | the server stops reading from this player |
+| ticks of the game → player, 600 | the player reads too slowly and is disconnected |
+| game → threads of the world, 1024 each | the game tries again in the next tick |
+| loaded chunks → game, 256 | the threads of the world wait |
+
+When the server stops, the players are disconnected first, then the game saves the world, then the process ends. The world is also saved if a tick panics.
 
 ## Trust boundaries
 

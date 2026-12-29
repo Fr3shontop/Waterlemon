@@ -12,7 +12,7 @@ use tokio::sync::oneshot;
 use tokio::time::{sleep, timeout};
 use waterlemon_networking::{Authentication, Server};
 
-use client::{Client, SENT_DISTANCE, settings, start};
+use client::{Client, Game, SENT_DISTANCE, settings, start};
 
 // Packet IDs of the Play state.
 const BATCH_FINISHED: u8 = 11;
@@ -130,7 +130,10 @@ impl Client {
 
 #[tokio::test]
 async fn player_gets_the_registries_and_enters_the_world() {
-    let mut client = Client::login(server().await).await;
+    let address = server().await;
+    // Loads the chunks, so that their order does not depend on the disk.
+    let _other = Client::enter(address, "Player_2").await;
+    let mut client = Client::login(address).await;
     client.finish().await;
     let configuration = client.configure().await;
 
@@ -157,7 +160,9 @@ async fn player_gets_the_registries_and_enters_the_world() {
 
 #[tokio::test]
 async fn chunks_wait_until_the_client_is_ready() {
-    let mut client = Client::join(server().await, "Player_1").await;
+    let address = server().await;
+    let _other = Client::enter(address, "Player_2").await;
+    let mut client = Client::join(address, "Player_1").await;
     for _ in 0..5 {
         client.next().await;
     }
@@ -214,9 +219,13 @@ async fn walking_into_another_chunk_moves_the_view() {
         forgotten.insert(z);
     }
     assert_eq!(forgotten.len(), 7);
-    let new = client.batch().await;
-    assert_eq!(new.len(), 7);
+    let mut new = Vec::new();
+    while new.len() < 7 {
+        new.extend(client.batch().await);
+        client.acknowledge_batch(64.0).await;
+    }
     assert!(new.iter().all(|(x, _)| *x == -SENT_DISTANCE - 1));
+    client.expect_silence().await;
 }
 
 #[tokio::test]
@@ -268,7 +277,9 @@ async fn invalid_packets_end_only_that_session() {
     ] {
         let mut client = Client::enter(address, "Player_1").await;
         client.send(packet).await;
-        client.expect_end().await;
+        while let Some(packet) = client.receive().await {
+            assert_eq!(packet[0], TIME, "{name}");
+        }
         witness.send(&move_to(1.0, 0.5)).await;
         assert!(witness.receive().await.is_some(), "{name}");
     }
@@ -375,7 +386,8 @@ async fn world_cannot_be_entered_before_the_registries_arrived() {
 
 #[tokio::test]
 async fn stopping_the_server_says_goodbye_to_the_players() {
-    let settings = settings(Authentication::Offline, 20);
+    let (_game, joins) = Game::start();
+    let settings = settings(Authentication::Offline, 20, joins);
     let server = Server::bind("127.0.0.1:0", settings)
         .await
         .expect("a free port");

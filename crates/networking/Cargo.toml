@@ -15,14 +15,16 @@ uuid.workspace = true
 waterlemon-auth.workspace = true
 waterlemon-common.workspace = true
 waterlemon-data.workspace = true
+waterlemon-gameplay.workspace = true
 waterlemon-protocol.workspace = true
-waterlemon-world.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
 rsa.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
+waterlemon-world.workspace = true
 
 [lints]
 workspace = true

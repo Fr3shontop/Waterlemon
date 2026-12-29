@@ -88,7 +88,7 @@ mod tests {
     /// A handshake and a login packet of a player named `a`.
     const LOGIN: &[u8] = b"\x10\x00\x89\x06\x09localhost\x63\xDD\x02\x13\x00\x01a0123456789ABCDEF";
 
-    static SHARED: LazyLock<Shared> = LazyLock::new(Shared::for_tests);
+    static SHARED: LazyLock<Shared> = LazyLock::new(|| Shared::for_tests().0);
 
     /// Serves a client that sends `input` and disconnects. Runs in the calling
     /// thread, so a panic fails the test.

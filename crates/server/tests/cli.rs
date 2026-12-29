@@ -235,6 +235,63 @@ fn players_are_verified_unless_offline_mode_is_enabled() {
 }
 
 #[test]
+fn world_is_created_once_and_opened_again() {
+    let config = "[network]\naddress = \"127.0.0.1:0\"\n\n\
+        [world]\ndirectory = \"my world\"\ngenerator = \"flat\"\n";
+    let dir = workdir("world", &[("server.toml", config)]);
+    // The last run of the test left it.
+    let _ = fs::remove_dir_all(dir.join("my world"));
+
+    let server = RunningServer::start(&dir, &[]);
+    assert_contains(&server.log, &["created a new world", "my world", "Flat"]);
+    assert!(dir.join("my world/level.dat").exists());
+
+    // Two servers would overwrite each other's changes.
+    let second = waterlemon(&dir, &[]);
+    assert_eq!(second.code, Some(1), "{}", second.stdout);
+    assert_contains(
+        &second.stderr,
+        &["cannot open", "another program", "my world"],
+    );
+    drop(server);
+
+    let server = RunningServer::start(&dir, &[]);
+    assert!(!server.log.contains("created"), "{}", server.log);
+    assert_contains(&server.log, &["my world"]);
+}
+
+#[test]
+fn new_world_gets_the_configured_or_a_random_seed() {
+    let seed = |name: &str, setting: &str| {
+        let config = format!("[network]\naddress = \"127.0.0.1:0\"\n\n[world]\n{setting}\n");
+        let dir = workdir(name, &[("server.toml", &config)]);
+        let _ = fs::remove_dir_all(dir.join("world"));
+        let server = RunningServer::start(&dir, &[]);
+        let (_, rest) = server.log.split_once("seed: ").expect("a seed in the log");
+        let (seed, _) = rest.split_once(' ').expect("the end of the seed");
+        seed.to_owned()
+    };
+    assert_eq!(seed("fixed_seed", "seed = -123"), "-123");
+    assert_ne!(seed("random_seed_1", ""), seed("random_seed_2", ""));
+}
+
+#[test]
+fn damaged_world_stops_startup_and_is_not_changed() {
+    let config = "[network]\naddress = \"127.0.0.1:0\"\n";
+    let dir = workdir("damaged_world", &[("server.toml", config)]);
+    fs::create_dir_all(dir.join("world")).expect("create the test directory");
+    let level = dir.join("world/level.dat");
+    fs::write(&level, "not a level").expect("write the test file");
+
+    let run = waterlemon(&dir, &[]);
+
+    assert_eq!(run.code, Some(1), "{}", run.stdout);
+    assert_contains(&run.stderr, &["cannot open", "level.dat", "damaged"]);
+    let content = fs::read_to_string(&level).expect("the same file");
+    assert_eq!(content, "not a level");
+}
+
+#[test]
 fn occupied_port_stops_startup_with_readable_error() {
     let occupied = TcpListener::bind("127.0.0.1:0").expect("a free port");
     let address = occupied.local_addr().expect("a bound socket").to_string();
@@ -315,5 +372,5 @@ fn first_start_creates_the_default_config() {
     let config = config.replace(default, "address = \"127.0.0.1:0\"");
     fs::write(&file, config).expect("a writable file");
     let server = RunningServer::start(&dir, &[]);
-    assert!(!server.log.contains("created"), "{}", server.log);
+    assert_contains(&server.log, &["configuration loaded"]);
 }

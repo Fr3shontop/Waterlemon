@@ -6,15 +6,18 @@ use std::time::Duration;
 
 use rsa::PublicKey;
 use rsa::pkcs8::DecodePublicKey;
+use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::sync::mpsc::Sender;
 use tokio::time::timeout;
 use uuid::{Uuid, uuid};
+use waterlemon_gameplay::{GameThread, NewPlayer};
 use waterlemon_networking::{Authentication, Server, Settings};
 use waterlemon_protocol::encryption::{Decryptor, Encryptor};
 use waterlemon_protocol::status::{Players, ServerStatus, Version};
 use waterlemon_protocol::{compression, frame};
-use waterlemon_world::World;
+use waterlemon_world::{Generator, Storage};
 
 /// Captured from the official 26.3 client code, except for the intent: Login.
 pub const HANDSHAKE: &[u8] = b"\x00\x89\x06\x09localhost\x63\xDD\x02";
@@ -31,7 +34,44 @@ const THRESHOLD: usize = 256;
 /// distance of 2 and one more.
 pub const SENT_DISTANCE: i32 = 3;
 
-pub fn settings(authentication: Authentication, max_players: u16) -> Settings {
+/// A running game in a temporary world.
+pub struct Game {
+    thread: Option<GameThread>,
+    /// Deleted at the end of the test.
+    dir: TempDir,
+}
+
+impl Game {
+    pub fn start() -> (Self, Sender<NewPlayer>) {
+        let dir = tempfile::tempdir().expect("a writable directory");
+        let (storage, level) = Storage::open(dir.path(), Generator::Flat).expect("a new world");
+        let settings = waterlemon_gameplay::Settings {
+            view_distance: 2,
+            max_players: 20,
+            online_mode: false,
+        };
+        let (thread, players) = GameThread::start(storage, level, settings).expect("a thread");
+        let game = Self {
+            thread: Some(thread),
+            dir,
+        };
+        (game, players)
+    }
+}
+
+impl Drop for Game {
+    fn drop(&mut self) {
+        if let Some(thread) = self.thread.take() {
+            thread.stop().expect("a working disk");
+        }
+    }
+}
+
+pub fn settings(
+    authentication: Authentication,
+    max_players: u16,
+    game: Sender<NewPlayer>,
+) -> Settings {
     Settings {
         status: ServerStatus {
             version: Version {
@@ -45,18 +85,22 @@ pub fn settings(authentication: Authentication, max_players: u16) -> Settings {
             description: "A melon".into(),
         },
         authentication,
-        world: World::flat(),
-        view_distance: 2,
+        game,
     }
 }
 
 /// Starts a server that runs until the end of the test.
 pub async fn start(authentication: Authentication, max_players: u16) -> SocketAddr {
-    let server = Server::bind("127.0.0.1:0", settings(authentication, max_players))
+    let (game, players) = Game::start();
+    let settings = settings(authentication, max_players, players);
+    let server = Server::bind("127.0.0.1:0", settings)
         .await
         .expect("a free port");
     let address = server.local_address();
-    tokio::spawn(server.run(std::future::pending::<()>()));
+    tokio::spawn(async move {
+        let _game = game;
+        server.run(std::future::pending::<()>()).await;
+    });
     address
 }
 

@@ -11,6 +11,7 @@
 
 # Configuration and data of a running server
 /server.toml
+/world/
 /run/
 *.log
 

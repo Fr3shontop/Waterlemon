@@ -2,7 +2,7 @@
 
 use waterlemon_common::{ChunkPos, GameProfile, Rotation, Vec3};
 
-use crate::chunk::ChunkData;
+use crate::chunk::Chunk;
 use crate::login::write_profile;
 use crate::reader::{DecodeError, Reader};
 use crate::text::Translation;
@@ -162,7 +162,7 @@ pub enum Clientbound<'a> {
     /// `minecraft:level_chunk_with_light`
     Chunk {
         position: ChunkPos,
-        data: &'a ChunkData,
+        chunk: &'a Chunk<'a>,
     },
     /// `minecraft:login`
     Login(&'a Login<'a>),
@@ -225,11 +225,11 @@ impl Clientbound<'_> {
                 writer.i64(*id);
                 writer
             }
-            Self::Chunk { position, data } => {
+            Self::Chunk { position, chunk } => {
                 let mut writer = Writer::new(LEVEL_CHUNK_WITH_LIGHT);
                 writer.i32(position.x);
                 writer.i32(position.z);
-                writer.bytes(&data.0);
+                chunk.write(&mut writer)?;
                 writer
             }
             Self::Login(login) => {
