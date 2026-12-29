@@ -191,17 +191,6 @@ impl WorldRandom {
         }
     }
 
-    /// A new generator that depends on the state of this one.
-    pub fn fork(&mut self) -> Self {
-        match self.state {
-            State::Legacy(_) => Self::legacy(self.long()),
-            _ => {
-                let (low, high) = self.pair();
-                Self::from_bits(low, high)
-            }
-        }
-    }
-
     /// A source of generators for places and names.
     pub fn fork_positional(&mut self) -> PositionalRandom {
         match self.state {
@@ -344,16 +333,11 @@ mod tests {
                     let places = [(0, 0, 0), (-5, 70, 123_456), (far, -64, -far)];
                     places.map(|(x, y, z)| long(source.at(x, y, z))).to_vec()
                 }
-                // The official values were taken after another fork.
-                Some("fork") => {
-                    random.fork_positional();
-                    vec![long(random.fork())]
-                }
                 other => panic!("{other:?}"),
             };
             assert_eq!(result, words.collect::<Vec<_>>(), "{kind} {seed}");
             count += 1;
         }
-        assert_eq!(count, 48);
+        assert_eq!(count, 36);
     }
 }

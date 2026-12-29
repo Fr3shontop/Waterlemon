@@ -5,19 +5,24 @@
 
 use thiserror::Error;
 
-pub mod aquifer;
-pub mod biome;
-pub mod carver;
-pub mod climate;
-pub mod density;
+pub use self::climate::{Biomes, blur_seed};
+pub use self::overworld::Overworld;
+pub use self::parameters::Parameters;
+pub use self::proto::ProtoChunk;
+
+mod aquifer;
+mod biome;
+mod carver;
+mod climate;
+mod density;
 mod features;
-pub mod noise;
-pub mod overworld;
-pub mod parameters;
-pub mod proto;
-pub mod random;
-pub mod surface;
-pub mod values;
+mod noise;
+pub(crate) mod overworld;
+mod parameters;
+mod proto;
+mod random;
+mod surface;
+mod values;
 pub mod volume;
 
 /// The parameters in this version of the server do not fit to the code.

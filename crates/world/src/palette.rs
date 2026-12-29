@@ -22,18 +22,23 @@ impl<const N: usize> Palette<N> {
     pub fn new(values: impl Iterator<Item = u16> + Clone) -> Self {
         let mut palette = Vec::new();
         let mut indices = Box::new([0; N]);
+        // Most values are the same as the one before.
+        let mut last = (None, 0);
         for (index, value) in indices.iter_mut().zip(values.clone()) {
-            let position = palette.iter().position(|other| *other == value);
-            let position = position.unwrap_or_else(|| {
-                palette.push(value);
-                palette.len() - 1
-            });
-            let Ok(position) = u8::try_from(position) else {
-                let mut all = Box::new([0; N]);
-                all.iter_mut().zip(values).for_each(|(to, from)| *to = from);
-                return Self::Many(all);
-            };
-            *index = position;
+            if last.0 != Some(value) {
+                let position = palette.iter().position(|other| *other == value);
+                let position = position.unwrap_or_else(|| {
+                    palette.push(value);
+                    palette.len() - 1
+                });
+                let Ok(position) = u8::try_from(position) else {
+                    let mut all = Box::new([0; N]);
+                    all.iter_mut().zip(values).for_each(|(to, from)| *to = from);
+                    return Self::Many(all);
+                };
+                last = (Some(value), position);
+            }
+            *index = last.1;
         }
         match palette[..] {
             [] => Self::One(0),

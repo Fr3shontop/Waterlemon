@@ -68,11 +68,14 @@ An interruption at any moment leaves the old or the new version of every chunk. 
 
 ```text
 game thread ── requests (bounded) ──→ world-0 … world-3 ──→ region files
-     ↑                                        │
-     └────────── chunks (bounded) ────────────┘
+     ↑                                  │          ↑
+     ├────────── chunks (bounded) ──────┤          │ new chunks and drafts
+     │                                  ↓          │
+     └────────── chunks (bounded) ─── maker-0 … maker-7
 ```
 
-- One to four threads read, generate, light, compress and write chunks. Every region belongs to one of them, so a chunk is never read before an earlier change of it is saved.
+- One to four threads `world-N` read, light, compress and write chunks. Every region belongs to one of them, so a chunk is never read before an earlier change of it is saved.
+- Up to eight threads `maker-N`, half as many as the processor has, create the chunks that are not on the disk. They share the drafts, at most 768 of about 200 kB. The threads `world-N` never wait for them.
 - The game thread never waits for the disk. When a queue is full, it tries again in the next tick.
 - Loaded chunks are shared and never change while somebody reads them. The game copies a chunk before the first change if it is just being saved or sent.
 - A tick takes in at most 64 new chunks. Mixing the light at their borders takes about 0.2 milliseconds for each.
@@ -86,7 +89,30 @@ Chunks get their light in two steps: without neighbours on the threads of the wo
 
 ## Terrain
 
-`generator = "terrain"` creates hills, seas at the height of vanilla, beaches, forests, plants and ores from several layers of noise. **It is not the terrain of vanilla:** the same seed gives other land. There are no caves, structures, animals or other biomes than plains yet. `world_gen_settings.dat` contains the settings of a normal vanilla world with the same seed, so the official game adds its own terrain next to that of Waterlemon.
+`generator = "terrain"` creates the Overworld of vanilla 26.3: the same seed gives the same land, biomes, caves, ores, trees and plants. The code is in `crates/world/src/worldgen`, its parameters are explained in [ADR 0005](../decisions/0005-world-generation.md).
+
+A chunk goes through these steps:
+
+1. **Biomes** for places of 4 × 4 × 4 blocks, from six slowly changing noises.
+2. **Ground:** the density decides between stone and air, the aquifer adds water and lava. The surface gets grass, sand, snow and so on. Then caves and canyons are carved.
+3. **Features:** ores, trees, plants, lakes, dungeons and others. They can reach into the chunks around them, so all eight neighbours need their ground first. A chunk is finished when its neighbours have their features, too.
+4. **Light.**
+
+Until then a chunk is a draft. Drafts are saved with the status that vanilla uses (`minecraft:terrain` or `minecraft:features`), so the server and the official game can both continue them.
+
+The time for one chunk is about 25 milliseconds of one thread on a processor from 2011 (Xeon X5675). With six threads, a new chunk is ready every 8 to 10 milliseconds. The game thread does none of this work.
+
+New players start where vanilla lets them start. It looks for a place with a suitable climate near the origin and then for dry ground.
+
+### Differences from vanilla
+
+- There are no structures, e.g. villages, mineshafts and strongholds, and no decorations made from templates: fossils, desert wells and rooted sulfur springs.
+- When vanilla starts to tick a new chunk, it updates some places in it: water and lava flow out of springs, bubble columns appear. Here nothing flows yet.
+- Mushrooms only grow on ground on which they can stand in bright light. In vanilla this depends on whether its light threads have finished at that moment.
+- Features of neighbouring chunks can overlap, and the first one wins. The result depends on the order in which the chunks are created, in vanilla as well: two worlds that the official client created with seed 42 had the same blocks in only 138 of 1295 chunks. Mostly trees differ.
+- For the same reason, the height of the first spawn can differ by some blocks. Players appear at the nearest dry place of the chunk, in vanilla at a random place within 10 blocks.
+- Creatures are missing, also those that vanilla creates together with a chunk.
+- Worlds of earlier versions of Waterlemon keep their chunks. New ones next to them do not fit.
 
 `generator = "flat"` has one layer of bedrock, two of dirt and one of grass, like the classic flat world of vanilla.
 
@@ -95,6 +121,10 @@ Chunks get their light in two steps: without neighbours on the threads of the wo
 - The official client showed the terrain. The official game opened a world of Waterlemon without a warning, and blocks, light and biomes of 7 chunks were the same as on the server.
 - Waterlemon opened a world that the official game had generated, with all its chunks, and the client could join. Reading alone changed no region file.
 - The light of this world was compared with the light that the official game had calculated: 656 chunks with 16,125,952 levels, no difference.
+- **World generation:** the official client created four worlds with the seeds 1 (twice), 42 and -7213467891234567. A test replayed the order in which it decorated the chunks. Blocks, biomes, height maps and block entities were the same in 5089 of 5106 chunks. The other 17 contain a fossil. For this check, everything that changes chunks later was switched off in the client, e.g. flowing water.
+- The tests in the repository compare the ground, the biomes and the features with recorded values of the official generator, among them 45 areas of 9 chunks.
+- The threads of the server created 1024 chunks. One thread that repeated their order got the same blocks.
+- The official game opened such a world. 625 finished chunks kept their blocks, and the light that it calculated for them was the same. It continued the drafts.
 - Tests cut off and damage region files at random places. No case ends the server or changes other chunks.
 
 ## Limits

@@ -1155,14 +1155,21 @@ impl<'a> Sampler<'a> {
                 functions,
             } => {
                 self.fill(*input, volume, values);
-                let functions: Vec<_> = functions
-                    .iter()
-                    .map(|function| self.volume(*function, volume))
-                    .collect();
-                for (index, value) in values.iter_mut().enumerate() {
-                    *value = functions[interval(thresholds, *value)][index];
+                // Calculates only the function that a place needs.
+                let columns = values.chunks_exact_mut(volume.size[1]);
+                for (column, [x, z]) in columns.zip(volume.columns()) {
+                    let mut y = volume.min[1];
+                    let selected = |value: &f32| interval(thresholds, *value);
+                    for values in column.chunk_by_mut(|a, b| selected(a) == selected(b)) {
+                        let part = Volume {
+                            size: [1, values.len(), 1],
+                            min: [x, y, z],
+                            step: volume.step,
+                        };
+                        y += values.len() as i32 * volume.step[1];
+                        self.fill(functions[selected(&values[0])], &part, values);
+                    }
                 }
-                self.spare.extend(functions);
             }
             Node::Gradient {
                 axis,

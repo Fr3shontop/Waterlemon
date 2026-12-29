@@ -11,6 +11,7 @@ use tracing::warn;
 use waterlemon_common::{BlockPos, TARGET_VERSION, files};
 use waterlemon_nbt::{Compound, Tag, read_file, write_file};
 
+use crate::worldgen::WorldgenError;
 use crate::{Dimension, Generator};
 
 /// These files are small. Protects against damaged ones.
@@ -23,6 +24,8 @@ pub struct Level {
     pub generator: Generator,
     /// Where new players appear.
     pub spawn: BlockPos,
+    /// Whether somebody has looked for a good place already
+    pub(super) has_spawn: bool,
     /// The age of the world in ticks.
     pub time: i64,
     /// Ticks of the clock that moves the sun.
@@ -47,11 +50,17 @@ pub enum StorageError {
     MissingLevel(PathBuf),
     #[error("another program uses the world {}", .0.display())]
     InUse(PathBuf),
+    #[error("the world cannot be created: {0}")]
+    Generator(String),
     #[error("{0} parts of the world could not be saved, see the log")]
     Unsaved(usize),
 }
 
 impl StorageError {
+    pub(super) fn generator(error: &WorldgenError) -> Self {
+        Self::Generator(error.to_string())
+    }
+
     pub(super) fn io(path: &Path) -> impl FnOnce(io::Error) -> Self {
         let path = path.to_owned();
         |source| Self::Io { path, source }
@@ -74,7 +83,8 @@ impl Level {
         ]);
         Self {
             generator,
-            spawn: generator.spawn(),
+            spawn: generator.provisional_spawn(),
+            has_spawn: generator == Generator::Flat,
             time: 0,
             day_time: 0,
             other: tags([
@@ -109,7 +119,8 @@ impl Level {
         let spawn = other.get("spawn").and_then(spawn_position);
         Ok(Some(Self {
             generator,
-            spawn: spawn.unwrap_or_else(|| generator.spawn()),
+            has_spawn: spawn.is_some() || generator == Generator::Flat,
+            spawn: spawn.unwrap_or_else(|| generator.provisional_spawn()),
             time,
             day_time: load_day_time(dir).unwrap_or(time),
             other,
@@ -175,7 +186,9 @@ impl Level {
                 ("pitch", Tag::Float(0.0)),
             ]))
         });
-        if let Tag::Compound(spawn) = spawn {
+        if let Tag::Compound(spawn) = spawn
+            && self.has_spawn
+        {
             spawn.insert("pos".into(), Tag::IntArray(vec![x, y, z]));
         }
         let brands = data.entry("ServerBrands".into());
@@ -415,12 +428,20 @@ mod tests {
     }
 
     #[test]
+    fn place_for_the_first_players_is_only_saved_if_it_is_known() {
+        let (dir, _) = created(TERRAIN);
+        assert!(!load(&dir).has_spawn);
+        assert!(load(&created(Generator::Flat).0).has_spawn);
+    }
+
+    #[test]
     fn level_is_the_same_after_a_restart() {
         for generator in [Generator::Flat, TERRAIN] {
             let (dir, mut level) = created(generator);
             level.time = 1234;
             level.day_time = 99;
             level.spawn = BlockPos { x: 1, y: -2, z: 3 };
+            level.has_spawn = true;
             save(&level, &dir);
 
             let mut loaded = load(&dir);

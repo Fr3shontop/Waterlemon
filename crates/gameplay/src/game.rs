@@ -264,7 +264,7 @@ impl Game {
             max_players: self.settings.max_players,
             view_distance: self.settings.view_distance,
             simulation_distance: self.settings.view_distance,
-            hashed_seed: 0,
+            hashed_seed: self.world.level.generator.hashed_seed(),
             game_mode,
             is_flat: self.world.level.generator == Generator::Flat,
             portal_cooldown: 0,

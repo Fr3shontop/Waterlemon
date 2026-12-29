@@ -279,7 +279,7 @@ mod tests {
     fn flat() -> ChunkMap {
         let mut map = ChunkMap::default();
         for pos in around(ChunkPos { x: 0, z: 0 }) {
-            map.insert(pos, Arc::new(Generator::Flat.generate(pos)), false);
+            map.insert(pos, Generator::flat_chunk(), false);
         }
         map
     }

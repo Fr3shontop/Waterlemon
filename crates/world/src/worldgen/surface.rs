@@ -9,7 +9,7 @@ use serde::Deserialize;
 
 use super::WorldgenError;
 use super::biome::Biome;
-use super::climate::BiomeArea;
+use super::climate::{BiomeArea, BiomeFinder};
 use super::density::{Compiler, Function, FunctionId, Sampler, create_noise};
 use super::noise::{Noise, NoiseParameters};
 use super::overworld::block_state;
@@ -166,11 +166,13 @@ struct Vein {
 enum Condition {
     AboveSurface,
     /// Contains whether it holds for every biome.
-    Biome(Vec<bool>),
+    /// One bit for every biome, see [`Biomes::present`](super::climate::Biomes::present)
+    Biome(u64),
     Hole,
     /// The value of a noise is in this range.
     Noise {
-        noise: Noise,
+        /// The position in the list of noises
+        index: usize,
         min: f64,
         max: f64,
         is_3d: bool,
@@ -218,6 +220,8 @@ pub struct RuleData<'a> {
 pub struct Surface {
     rule: Rule,
     veins: Vec<Vein>,
+    /// The noises that the rules use
+    noises: Vec<Noise>,
     level: FunctionId,
     random: PositionalRandom,
     sea_level: i32,
@@ -258,9 +262,11 @@ struct RuleCompiler<'a, 'b, 'c> {
     data: RuleData<'a>,
     functions: &'b mut Compiler<'c>,
     veins: Vec<Vein>,
+    /// With their names
+    noises: Vec<(&'a str, Noise)>,
 }
 
-impl RuleCompiler<'_, '_, '_> {
+impl<'a> RuleCompiler<'a, '_, '_> {
     fn random(&self, name: &str) -> PositionalRandom {
         let mut random = self.data.random.for_name(&format!("minecraft:{name}"));
         random.fork_positional()
@@ -270,7 +276,16 @@ impl RuleCompiler<'_, '_, '_> {
         create_noise(self.data.noises, self.data.random, name)
     }
 
-    fn rule(&mut self, entry: &RuleEntry) -> Result<Rule, WorldgenError> {
+    fn noise_index(&mut self, name: &'a str) -> Result<usize, WorldgenError> {
+        let mut known = self.noises.iter();
+        if let Some(index) = known.position(|(other, _)| *other == name) {
+            return Ok(index);
+        }
+        self.noises.push((name, self.noise(name)?));
+        Ok(self.noises.len() - 1)
+    }
+
+    fn rule(&mut self, entry: &'a RuleEntry) -> Result<Rule, WorldgenError> {
         let kind = match entry {
             RuleEntry::Rule(kind) => &**kind,
             RuleEntry::Named(name) => {
@@ -313,7 +328,7 @@ impl RuleCompiler<'_, '_, '_> {
         })
     }
 
-    fn condition(&self, entry: &ConditionEntry) -> Result<Condition, WorldgenError> {
+    fn condition(&mut self, entry: &'a ConditionEntry) -> Result<Condition, WorldgenError> {
         let kind = match entry {
             ConditionEntry::Condition(kind) => &**kind,
             ConditionEntry::Named(name) => {
@@ -330,8 +345,9 @@ impl RuleCompiler<'_, '_, '_> {
                     OneOrMore::One(name) => std::slice::from_ref(name),
                     OneOrMore::More(names) => names,
                 };
-                let biomes = self.data.biomes.iter();
-                Condition::Biome(biomes.map(|biome| names.contains(biome)).collect())
+                let biomes = (0..).zip(self.data.biomes);
+                let biomes = biomes.filter(|(_, biome)| names.contains(biome));
+                Condition::Biome(biomes.fold(0, |all, (biome, _)| all | 1 << biome))
             }
             ConditionKind::Hole => Condition::Hole,
             ConditionKind::NoiseThreshold {
@@ -340,7 +356,7 @@ impl RuleCompiler<'_, '_, '_> {
                 max_threshold,
                 is_3d,
             } => Condition::Noise {
-                noise: self.noise(noise)?,
+                index: self.noise_index(noise)?,
                 min: *min_threshold,
                 max: *max_threshold,
                 is_3d: *is_3d,
@@ -423,9 +439,11 @@ struct VeinValues {
 /// Covers one chunk.
 struct Cover<'a, 'b> {
     surface: &'a Surface,
-    biomes: BiomeArea<'a>,
+    biomes: BiomeFinder<'a>,
     sampler: &'a mut Sampler<'b>,
     veins: Vec<VeinValues>,
+    /// Those of the noises for the whole column, as far as a rule needed them
+    noise_values: Vec<Option<f32>>,
 }
 
 impl Surface {
@@ -442,8 +460,10 @@ impl Surface {
             data,
             functions,
             veins: Vec::new(),
+            noises: Vec::new(),
         };
-        let rule = compiler.rule(&RuleEntry::Named(rule.into()))?;
+        let missing = || WorldgenError::Missing(format!("rule {rule}"));
+        let rule = compiler.rule(data.rules.get(rule).ok_or_else(missing)?)?;
         let noise = |name| compiler.noise(name);
         let biome = |name: &str| {
             let position = data.biomes.iter().position(|biome| biome == name);
@@ -475,6 +495,11 @@ impl Surface {
                 .filter_map(biome)
                 .collect(),
             veins: compiler.veins,
+            noises: compiler
+                .noises
+                .into_iter()
+                .map(|(_, noise)| noise)
+                .collect(),
         })
     }
 
@@ -504,15 +529,16 @@ impl Surface {
         let levels = sampler.volume(self.level, &volume(1, 0));
         let mut cover = Cover {
             surface: self,
-            biomes,
+            biomes: BiomeFinder::new(biomes),
             sampler,
             veins,
+            noise_values: vec![None; self.noises.len()],
         };
         for x in 0..16 {
             for z in 0..16 {
                 let place = [min_x + x, min_z + z];
                 let start = chunk.height(HeightMap::Surface, place);
-                let biome = biomes.of_block([place[0], start, place[1]]);
+                let biome = cover.biomes.of_block([place[0], start, place[1]]);
                 if Some(biome) == self.eroded_badlands {
                     self.raise_badlands(chunk, place, start);
                 }
@@ -558,9 +584,10 @@ impl Surface {
         };
         let mut cover = Cover {
             surface: self,
-            biomes,
+            biomes: BiomeFinder::new(biomes),
             sampler,
             veins: Vec::new(),
+            noise_values: vec![None; self.noises.len()],
         };
         let mut place = Place {
             block,
@@ -714,6 +741,7 @@ fn bands(random: &mut WorldRandom) -> Vec<BlockState> {
 
 impl Cover<'_, '_> {
     fn cover_column(&mut self, chunk: &mut ProtoChunk, [x, z]: [i32; 2], column: &Column) {
+        self.noise_values.fill(None);
         let bottom = chunk.bottom();
         let is_solid = |state: BlockState| !state.is_air() && !state.is_fluid();
         let mut depth_above = 0;
@@ -798,28 +826,39 @@ impl Cover<'_, '_> {
         })
     }
 
-    fn holds(&self, condition: &Condition, place: &mut Place) -> bool {
+    fn noise(&mut self, index: usize, [x, y, z]: [i32; 3], is_3d: bool) -> f32 {
+        let [x, y, z] = [x, y, z].map(f64::from);
+        let noise = &self.surface.noises[index];
+        if is_3d {
+            noise.get(x, y, z)
+        } else {
+            *self.noise_values[index].get_or_insert_with(|| noise.get(x, 0.0, z))
+        }
+    }
+
+    fn holds(&mut self, condition: &Condition, place: &mut Place) -> bool {
         let [x, y, z] = place.block;
         let column = place.column;
         let stone_depth = |add: bool| if add { place.depth_above } else { 0 };
         match condition {
             Condition::AboveSurface => y >= column.lowest,
             Condition::Biome(biomes) => {
-                let biome = *place
-                    .biome
-                    .get_or_insert_with(|| self.biomes.of_block(place.block));
-                biomes[usize::from(biome)]
+                // Most rules are for biomes that are not here at all.
+                biomes & self.biomes.present != 0 && {
+                    let biome = &mut place.biome;
+                    let biome = biome.get_or_insert_with(|| self.biomes.of_block(place.block));
+                    biomes >> *biome & 1 == 1
+                }
             }
             Condition::Hole => column.depth <= 0,
             Condition::Noise {
-                noise,
+                index,
                 min,
                 max,
                 is_3d,
             } => {
-                let y = if *is_3d { f64::from(y) } else { 0.0 };
-                let value = f64::from(noise.get(f64::from(x), y, f64::from(z)));
-                (*min..=*max).contains(&value)
+                let value = self.noise(*index, place.block, *is_3d);
+                (*min..=*max).contains(&f64::from(value))
             }
             Condition::Not(condition) => !self.holds(condition, place),
             Condition::Steep => column.is_steep,

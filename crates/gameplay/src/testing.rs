@@ -30,8 +30,7 @@ pub fn wait_for<T>(mut attempt: impl FnMut() -> Option<T>) -> Option<T> {
 }
 
 /// The same everywhere.
-static FLAT: LazyLock<Arc<Chunk>> =
-    LazyLock::new(|| Arc::new(Generator::Flat.generate(ChunkPos { x: 0, z: 0 })));
+static FLAT: LazyLock<Arc<Chunk>> = LazyLock::new(Generator::flat_chunk);
 
 /// A flat world in which the blocks from -16 to 31 can be changed. Everything
 /// above Y = -61 is air, except for the given blocks.

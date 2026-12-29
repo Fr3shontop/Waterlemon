@@ -1,14 +1,16 @@
 //! The NBT form of chunks in region files.
 
 use std::fmt::Display;
+use std::sync::Arc;
 
 use waterlemon_common::{BlockPos, ChunkPos, TARGET_VERSION};
 use waterlemon_data::registries::BLOCK_ENTITY_TYPE;
 use waterlemon_data::synchronized::WORLDGEN_BIOME;
 use waterlemon_nbt::{Compound, Tag};
 
+use super::{Draft, Stored};
 use crate::chunk::{
-    BlockEntity, Chunk, HeightMap, LocalPos, SECTION_BIOMES, SECTION_BLOCKS, Section,
+    BlockEntity, COLUMNS, Chunk, HeightMap, LocalPos, SECTION_BIOMES, SECTION_BLOCKS, Section,
 };
 use crate::light::light_chunk;
 use crate::palette::Palette;
@@ -16,6 +18,19 @@ use crate::{BlockState, Dimension};
 
 /// Chunks with another status are not finished. Players have never seen them.
 const FINISHED: &str = "minecraft:full";
+/// The status of a draft without features
+const GROUND: &str = "minecraft:terrain";
+/// The status of a draft with features
+const DECORATED: &str = "minecraft:features";
+/// What vanilla does next does not change any blocks.
+const LATER: [&str; 3] = [
+    "minecraft:initialize_light",
+    "minecraft:light",
+    "minecraft:spawn",
+];
+/// The names of the heights before the features. Vanilla ignores them in saved
+/// chunks.
+const GROUND_HEIGHTS: [&str; 2] = ["WORLD_SURFACE_WG", "OCEAN_FLOOR_WG"];
 /// Height maps have 9 bits per column in a world with 384 layers.
 const HEIGHT_BITS: usize = 9;
 /// Everything that depends on the blocks and is written new every time. The
@@ -47,24 +62,39 @@ pub(super) enum ChunkError {
 
 /// A chunk that was read.
 pub(super) struct Decoded {
-    pub chunk: Chunk,
+    pub stored: Stored,
     /// Blocks and biomes that 26.3 does not have, e.g. from mods. They are
     /// replaced by air and plains.
     pub unknown: Vec<String>,
 }
 
-/// Returns `None` if the chunk is not finished.
+/// What is known about a chunk that is not finished
+struct Progress {
+    is_decorated: bool,
+    ground: Option<[Vec<i32>; 2]>,
+}
+
+/// Returns `None` if the chunk does not have its ground yet.
 pub(super) fn decode(
     mut nbt: Compound,
     pos: ChunkPos,
     dimension: Dimension,
 ) -> Result<Option<Decoded>, ChunkError> {
     check(&nbt, [int(&nbt, "xPos")?, int(&nbt, "zPos")?], pos)?;
-    match nbt.get("Status") {
-        Some(Tag::String(status)) if status == FINISHED => {}
-        Some(Tag::String(_)) => return Ok(None),
+    let draft = match nbt.get("Status") {
+        Some(Tag::String(status)) => match status.as_str() {
+            FINISHED => None,
+            GROUND => Some(false),
+            DECORATED => Some(true),
+            status if LATER.contains(&status) => Some(true),
+            _ => return Ok(None),
+        },
         _ => return Err(ChunkError::Field("Status")),
-    }
+    };
+    let progress = draft.map(|is_decorated| Progress {
+        is_decorated,
+        ground: decode_ground(&nbt, dimension),
+    });
 
     let mut unknown = Vec::new();
     let mut sections = vec![None; dimension.sections];
@@ -107,8 +137,61 @@ pub(super) fn decode(
             None => true,
         });
     }
-    light_chunk(&mut chunk);
-    Ok(Some(Decoded { chunk, unknown }))
+    if progress.is_none() {
+        light_chunk(&mut chunk);
+    }
+    let chunk = Arc::new(chunk);
+    let stored = match progress {
+        None => Stored::Finished(chunk),
+        Some(Progress {
+            is_decorated,
+            ground,
+        }) => Stored::Draft(Draft {
+            chunk,
+            is_decorated,
+            ground,
+        }),
+    };
+    Ok(Some(Decoded { stored, unknown }))
+}
+
+fn decode_ground(nbt: &Compound, dimension: Dimension) -> Option<[Vec<i32>; 2]> {
+    let Some(Tag::Compound(maps)) = nbt.get("Heightmaps") else {
+        return None;
+    };
+    let read = |name| {
+        let Some(Tag::LongArray(data)) = maps.get(name) else {
+            return None;
+        };
+        let per_long = 64 / HEIGHT_BITS;
+        let heights = (0..COLUMNS).map(|column| {
+            let long = data.get(column / per_long)?.cast_unsigned();
+            let height = long >> (column % per_long * HEIGHT_BITS) & ((1 << HEIGHT_BITS) - 1);
+            Some(dimension.min_y + height as i32)
+        });
+        heights.collect::<Option<Vec<_>>>()
+    };
+    let [surface, floor] = GROUND_HEIGHTS;
+    Some([read(surface)?, read(floor)?])
+}
+
+/// Like [`encode`] for a chunk that is not finished
+pub(super) fn encode_draft(draft: &Draft, pos: ChunkPos, time: i64) -> Compound {
+    let mut nbt = encode(&draft.chunk, pos, time);
+    let status = if draft.is_decorated {
+        DECORATED
+    } else {
+        GROUND
+    };
+    nbt.insert("Status".into(), Tag::String(status.into()));
+    if let (Some(Tag::Compound(maps)), Some(ground)) = (nbt.get_mut("Heightmaps"), &draft.ground) {
+        for (name, heights) in GROUND_HEIGHTS.into_iter().zip(ground) {
+            let min_y = draft.chunk.min_y();
+            let heights = heights.iter().map(|height| (height - min_y) as usize);
+            maps.insert(name.into(), Tag::LongArray(pack(heights, HEIGHT_BITS)));
+        }
+    }
+    nbt
 }
 
 /// Makes sure that the version and the position are right.
@@ -464,13 +547,20 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
+    use crate::worldgen::overworld::example_chunk;
     use crate::{Generator, LightKind};
 
     const POS: ChunkPos = ChunkPos { x: -3, z: 12 };
-    const TERRAIN: Generator = Generator::Terrain { seed: 1 };
 
     fn read(nbt: Compound) -> Result<Option<Decoded>, ChunkError> {
         decode(nbt, POS, Dimension::OVERWORLD)
+    }
+
+    fn finished(decoded: Decoded) -> Arc<Chunk> {
+        match decoded.stored {
+            Stored::Finished(chunk) => chunk,
+            Stored::Draft(draft) => panic!("{draft:?}"),
+        }
     }
 
     fn assert_same_blocks(a: &Chunk, b: &Chunk) {
@@ -484,28 +574,26 @@ mod tests {
 
     #[test]
     fn chunk_is_the_same_after_saving() {
-        let mut chunk = TERRAIN.generate(POS);
+        let mut chunk = example_chunk();
         chunk.other.insert("InhabitedTime".into(), Tag::Long(77));
         chunk.set_block(3, 200, 4, BlockState::named("minecraft:glowstone"));
 
         let nbt = encode(&chunk, POS, 5);
-        let Decoded {
-            chunk: loaded,
-            unknown,
-        } = read(nbt).expect("valid").expect("finished");
+        let decoded = read(nbt).expect("valid").expect("finished");
+        assert!(decoded.unknown.is_empty());
+        let loaded = finished(decoded);
 
         assert_same_blocks(&chunk, &loaded);
         for map in HeightMap::ALL {
             assert_eq!(chunk.heights(map), loaded.heights(map));
         }
-        assert!(unknown.is_empty());
         assert_eq!(loaded.other.get("InhabitedTime"), Some(&Tag::Long(77)));
         assert_eq!(loaded.light(LightKind::Block, 3, 201, 4), Some(14));
     }
 
     #[test]
     fn block_entities_belong_to_their_blocks() {
-        let mut chunk = Generator::Flat.generate(POS);
+        let mut chunk = Chunk::clone(&Generator::flat_chunk());
         let [sign, stone, chest] = ["oak_sign", "stone", "chest"]
             .map(|name| BlockState::parse(&format!("minecraft:{name}"), []).expect("a block"));
         chunk.set_block(3, 70, 4, sign);
@@ -550,7 +638,7 @@ mod tests {
         ]));
         assert!(saved.contains(&saved_sign), "{saved:?}");
 
-        let loaded = read(nbt).expect("valid").expect("finished").chunk;
+        let loaded = finished(read(nbt).expect("valid").expect("finished"));
         assert_eq!(loaded.block_entities, chunk.block_entities);
         let positions: Vec<_> = loaded.block_entities.keys().copied().collect();
         assert_eq!(positions, [(3, 70, 4), (5, 70, 4)]);
@@ -559,7 +647,7 @@ mod tests {
 
     #[test]
     fn sections_with_many_different_blocks_are_saved() {
-        let mut chunk = Generator::Flat.generate(POS);
+        let mut chunk = Chunk::clone(&Generator::flat_chunk());
         for index in 0..4096 {
             let block = BlockState::new(index as u16 * 8).expect("a state");
             chunk.set_block(index % 16, 64 + index / 256, index / 16 % 16, block);
@@ -569,19 +657,42 @@ mod tests {
             .expect("valid")
             .expect("finished");
 
-        assert_same_blocks(&chunk, &loaded.chunk);
+        assert_same_blocks(&chunk, &finished(loaded));
     }
 
     #[test]
     fn unfinished_chunks_do_not_count() {
-        let mut nbt = encode(&TERRAIN.generate(POS), POS, 0);
+        let mut nbt = encode(&example_chunk(), POS, 0);
         nbt.insert("Status".into(), Tag::String("minecraft:noise".into()));
         assert!(read(nbt).expect("valid").is_none());
     }
 
     #[test]
+    fn drafts_keep_what_is_needed_to_go_on() {
+        let ground = [70, 40].map(|height| (0..256).map(|column| height + column % 7).collect());
+        for is_decorated in [false, true] {
+            let draft = Draft {
+                chunk: Arc::new(example_chunk()),
+                is_decorated,
+                ground: Some(ground.clone()),
+            };
+            let nbt = encode_draft(&draft, POS, 0);
+            let loaded = read(nbt).expect("valid").expect("a draft");
+            let Stored::Draft(loaded) = loaded.stored else {
+                panic!("the chunk is finished");
+            };
+            assert_same_blocks(&draft.chunk, &loaded.chunk);
+            assert_eq!(loaded.is_decorated, is_decorated);
+            assert_eq!(loaded.ground, draft.ground);
+            for map in HeightMap::ALL {
+                assert_eq!(draft.chunk.heights(map), loaded.chunk.heights(map));
+            }
+        }
+    }
+
+    #[test]
     fn unknown_blocks_become_air_and_are_listed() {
-        let mut nbt = encode(&Generator::Flat.generate(POS), POS, 0);
+        let mut nbt = encode(&Generator::flat_chunk(), POS, 0);
         let Some(Tag::List(sections)) = nbt.get_mut("sections") else {
             panic!("no sections");
         };
@@ -611,12 +722,12 @@ mod tests {
             loaded.unknown,
             ["mod:machine", r#"minecraft:stone [("a", "b")]"#]
         );
-        assert_eq!(loaded.chunk.block(0, -64, 0), Some(BlockState::AIR));
+        assert_eq!(finished(loaded).block(0, -64, 0), Some(BlockState::AIR));
     }
 
     #[test]
     fn wrong_content_is_rejected() {
-        let good = encode(&TERRAIN.generate(POS), POS, 0);
+        let good = encode(&example_chunk(), POS, 0);
         let with = |name: &str, tag: Tag| {
             let mut nbt = good.clone();
             nbt.insert(name.into(), tag);

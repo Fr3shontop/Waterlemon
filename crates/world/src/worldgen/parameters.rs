@@ -41,6 +41,9 @@ pub struct Settings {
     pub material_rule: String,
     pub noise: Heights,
     pub sea_level: i32,
+    /// Climates in which the first players can start: some functions with the
+    /// smallest and the largest wanted value
+    pub spawn_target: Vec<Vec<(Function, [f32; 2])>>,
     pub default_block: String,
     pub default_fluid: String,
 }

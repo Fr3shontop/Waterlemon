@@ -6,6 +6,7 @@
 
 mod anvil;
 mod level;
+mod maker;
 mod players;
 mod region;
 mod regions;
@@ -27,9 +28,11 @@ use waterlemon_common::ChunkPos;
 use waterlemon_nbt::Compound;
 
 use self::anvil::Decoded;
+use self::maker::{MAX_DRAFTS, Maker, Makers, Request};
 use self::region::RegionPos;
 use self::regions::Regions;
-use crate::{Chunk, Dimension, Generator};
+use crate::worldgen::{Overworld, Parameters};
+use crate::{Chunk, Dimension, Generator, spawn};
 
 pub use self::level::{Level, StorageError};
 
@@ -40,6 +43,8 @@ const MAX_THREADS: usize = 4;
 const MAX_JOBS: usize = 1024;
 /// Loaded chunks or players that wait for the game.
 const MAX_LOADED: usize = 256;
+/// So many new chunks are written at once.
+const MAX_KEPT: usize = 128;
 /// Things per thread that stay in memory because the disk does not work. After
 /// that no other chunks are loaded.
 const MAX_UNSAVED: usize = 4096;
@@ -68,6 +73,24 @@ pub struct LoadedPlayer {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Unusable;
 
+/// A chunk that is not finished, because its features or those of the chunks
+/// around it are missing. It has no light.
+#[derive(Debug, Clone)]
+struct Draft {
+    chunk: Arc<Chunk>,
+    /// Whether it has its own features
+    is_decorated: bool,
+    /// The heights before any features, if they are known
+    ground: Option<[Vec<i32>; 2]>,
+}
+
+/// The blocks that the disk has at a place
+#[derive(Debug, Clone)]
+enum Stored {
+    Draft(Draft),
+    Finished(Arc<Chunk>),
+}
+
 /// Something that is not on the disk in its current form.
 #[derive(Debug, Clone)]
 pub enum Unsaved {
@@ -83,6 +106,9 @@ pub struct Storage {
     threads: Vec<(SyncSender<Job>, JoinHandle<usize>)>,
     loaded: Receiver<Loaded>,
     players: Receiver<LoadedPlayer>,
+    /// `None` for a flat world. Comes after the queues, because the threads end
+    /// only if there is a place or no receiver.
+    makers: Option<Makers>,
     is_closing: Arc<AtomicBool>,
     dir: PathBuf,
     /// Locked as long as it is open. The threads may still write after the
@@ -96,6 +122,12 @@ enum Job {
     /// With the age of the world.
     Save(Vec<Unsaved>, i64),
     SaveLevel(Box<Level>),
+    /// Asks for a chunk in order to create others. `None` if it is not on the
+    /// disk
+    LoadDraft(ChunkPos, Sender<Result<Option<Stored>, Unusable>>),
+    /// A chunk that was created. It is written with the next `Save` or as soon
+    /// as there are many of them.
+    Keep(ChunkPos, Stored),
     /// Asks how many things are not on the disk.
     Check(Sender<usize>),
 }
@@ -130,9 +162,17 @@ impl Storage {
     /// Opens the world in the directory. If there is none, creates one with the
     /// given generator.
     pub fn open(dir: &Path, generator: Generator) -> Result<(Self, Level), StorageError> {
+        Self::open_with(dir, generator, MAX_DRAFTS)
+    }
+
+    fn open_with(
+        dir: &Path,
+        generator: Generator,
+        max_drafts: usize,
+    ) -> Result<(Self, Level), StorageError> {
         fs::create_dir_all(dir).map_err(StorageError::io(dir))?;
         let lock = Arc::new(lock(dir)?);
-        let level = match Level::load(dir)? {
+        let mut level = match Level::load(dir)? {
             Some(level) => level,
             None => {
                 let name = dir.file_name().unwrap_or(dir.as_os_str());
@@ -152,6 +192,18 @@ impl Storage {
         let cores = thread::available_parallelism().map_or(1, usize::from);
         let (chunk_results, loaded) = sync_channel(MAX_LOADED);
         let (player_results, players) = sync_channel(MAX_LOADED);
+        let world = match level.generator {
+            Generator::Flat => None,
+            Generator::Terrain { seed } => {
+                let parameters = Parameters::get();
+                let parameters = parameters.map_err(StorageError::generator)?;
+                let world = Overworld::new(parameters, DIMENSION, seed);
+                Some(world.map_err(|error| StorageError::generator(&error))?)
+            }
+        };
+        let without_spawn = world.as_ref().filter(|_| !level.has_spawn);
+        let origin = without_spawn.map(Overworld::origin);
+        let requests = sync_channel(MAX_JOBS);
         let is_closing = Arc::new(AtomicBool::new(false));
         let threads = (0..cores.min(MAX_THREADS))
             .map(|number| {
@@ -159,7 +211,7 @@ impl Storage {
                 let worker = Worker {
                     world: dir.to_owned(),
                     player_dir: player_dir.clone(),
-                    generator: level.generator,
+                    requests: world.is_some().then(|| requests.0.clone()),
                     is_closing: Arc::clone(&is_closing),
                     loaded: chunk_results.clone(),
                     loaded_players: player_results.clone(),
@@ -177,22 +229,56 @@ impl Storage {
                     .map_err(StorageError::io(dir))?;
                 Ok((sender, thread))
             })
-            .collect::<Result<_, StorageError>>()?;
+            .collect::<Result<Vec<_>, StorageError>>()?;
+        let regions = threads.iter().map(|(jobs, _)| SyncSender::clone(jobs));
+        let regions = regions.collect();
+        let start = |world| {
+            let closing = Arc::clone(&is_closing);
+            let maker = Maker::new(world, max_drafts, regions, chunk_results, closing);
+            Makers::start(maker, requests)
+        };
+        let makers = world.map(start).transpose();
         let storage = Self {
-            threads,
             loaded,
             players,
+            makers: makers.map_err(StorageError::io(dir))?,
+            threads,
             is_closing,
             dir: dir.to_owned(),
             lock,
         };
+        if !level.has_spawn {
+            storage.find_spawn(&mut level, origin)?;
+        }
         Ok((storage, level))
+    }
+
+    /// Looks for a place for the first players like vanilla.
+    fn find_spawn(&self, level: &mut Level, origin: Option<ChunkPos>) -> Result<(), StorageError> {
+        for pos in origin.into_iter().flat_map(spawn::chunks) {
+            if !self.load(pos) {
+                break;
+            }
+            // Fails only after a panic.
+            let Ok(loaded) = self.loaded.recv() else {
+                break;
+            };
+            let place = loaded.chunk.and_then(|chunk| spawn::place_in(&chunk, pos));
+            if let Some(place) = place {
+                level.spawn = place;
+                break;
+            }
+        }
+        level.has_spawn = true;
+        // A world with chunks needs its level.
+        level.save(&self.dir)?;
+        info!(spawn = ?level.spawn, "found a place for the first players");
+        Ok(())
     }
 
     /// The thread that a region belongs to. Neighbours have different ones.
     fn thread_of_region(&self, region: RegionPos) -> usize {
-        let number = region.x.wrapping_add(region.z.wrapping_mul(2));
-        number.rem_euclid(self.threads.len() as i32) as usize
+        thread_of_region(region, self.threads.len())
     }
 
     fn thread_of_player(&self, id: Uuid) -> usize {
@@ -262,9 +348,12 @@ impl Storage {
         parts
     }
 
-    /// Asks to save the level. Skips it and returns `false` if there are too many
-    /// requests.
+    /// Asks to save the level and the chunks that are not finished. Skips it and
+    /// returns `false` if there are too many requests.
     pub fn save_level(&self, level: &Level) -> bool {
+        if let Some(makers) = &self.makers {
+            makers.save_drafts();
+        }
         let result = self.send(0, Job::SaveLevel(Box::new(level.clone())));
         if result.is_err() {
             warn!("the level was not saved, because the disk is too slow");
@@ -296,11 +385,15 @@ impl Storage {
             loaded,
             players,
             is_closing: _,
+            makers,
             dir,
             lock,
         } = self;
         // Without a receiver, no thread waits for a place in these queues.
         drop((loaded, players));
+        if let Some(makers) = makers {
+            makers.finish();
+        }
         let mut lost = 0;
         let mut handles = Vec::new();
         for ((jobs, thread), unsaved) in threads.into_iter().zip(parts) {
@@ -322,6 +415,11 @@ impl Storage {
         }
         Ok(())
     }
+}
+
+fn thread_of_region(region: RegionPos, threads: usize) -> usize {
+    let number = region.x.wrapping_add(region.z.wrapping_mul(2));
+    number.rem_euclid(threads as i32) as usize
 }
 
 /// Where vanilla keeps a kind of files for the dimension.
@@ -353,14 +451,15 @@ fn lock(dir: &Path) -> Result<File, StorageError> {
 struct Worker {
     world: PathBuf,
     player_dir: PathBuf,
-    generator: Generator,
+    /// Where chunks are created. `None` for a flat world
+    requests: Option<SyncSender<Request>>,
     is_closing: Arc<AtomicBool>,
     loaded: SyncSender<Loaded>,
     loaded_players: SyncSender<LoadedPlayer>,
     blocks: Regions,
     entities: Regions,
     /// Chunks that are not on the disk yet, with the age of the world.
-    unsaved_blocks: HashMap<ChunkPos, (Arc<Chunk>, i64)>,
+    unsaved_blocks: HashMap<ChunkPos, (Stored, i64)>,
     unsaved_entities: HashMap<ChunkPos, Vec<Compound>>,
     unsaved_players: HashMap<Uuid, Compound>,
     /// The last version of the level could not be written.
@@ -376,9 +475,19 @@ impl Worker {
             match job {
                 Job::Load(_) | Job::LoadPlayer(_) if is_closing => {}
                 Job::Load(pos) => {
-                    let loaded = self.load(pos);
-                    // Fails only when the server stops.
-                    let _ = self.loaded.send(loaded);
+                    if let Some(loaded) = self.load(pos) {
+                        // Fails only when the server stops.
+                        let _ = self.loaded.send(loaded);
+                    }
+                }
+                Job::LoadDraft(pos, answer) => {
+                    let _ = answer.send(self.load_blocks(pos));
+                }
+                Job::Keep(pos, chunk) => {
+                    self.unsaved_blocks.insert(pos, (chunk, 0));
+                    if self.unsaved_blocks.len().is_multiple_of(MAX_KEPT) {
+                        self.save();
+                    }
                 }
                 Job::LoadPlayer(id) => {
                     let data = self.load_player(id);
@@ -388,6 +497,7 @@ impl Worker {
                     for unsaved in unsaved {
                         match unsaved {
                             Unsaved::Chunk(pos, chunk) => {
+                                let chunk = Stored::Finished(chunk);
                                 self.unsaved_blocks.insert(pos, (chunk, time));
                             }
                             Unsaved::Entities(pos, entities) => {
@@ -420,42 +530,49 @@ impl Worker {
         self.unsaved_blocks.len() + self.unsaved_entities.len() + self.unsaved_players.len()
     }
 
-    fn load(&mut self, pos: ChunkPos) -> Loaded {
+    /// Returns `None` if the chunk is created by another thread.
+    fn load(&mut self, pos: ChunkPos) -> Option<Loaded> {
         let is_possible = self.unsaved_blocks.contains_key(&pos) || self.unsaved() < MAX_UNSAVED;
         let blocks = is_possible.then(|| self.load_blocks(pos).ok()).flatten();
         // Without its entities, the chunk must not be saved again.
         let content = blocks.and_then(|blocks| Some((blocks, self.load_entities(pos).ok()?)));
-        match content {
-            Some(((chunk, is_new), entities)) => Loaded {
-                pos,
-                chunk: Some(chunk),
-                entities,
-                is_new,
-            },
-            None => Loaded {
-                pos,
-                chunk: None,
-                entities: Vec::new(),
-                is_new: false,
-            },
-        }
+        let loaded = |chunk, entities, is_new| Loaded {
+            pos,
+            chunk,
+            entities,
+            is_new,
+        };
+        Some(match (content, &self.requests) {
+            (Some((Some(Stored::Finished(chunk)), entities)), _) => {
+                loaded(Some(chunk), entities, false)
+            }
+            (Some((_, entities)), Some(requests)) => {
+                match requests.try_send(Request::Create(pos, entities)) {
+                    Ok(()) => return None,
+                    // The game tries it again later.
+                    Err(_) => loaded(None, Vec::new(), false),
+                }
+            }
+            (Some((_, entities)), None) => loaded(Some(Generator::flat_chunk()), entities, true),
+            (None, _) => loaded(None, Vec::new(), false),
+        })
     }
 
-    /// Returns the chunk and whether it is not on the disk yet.
-    fn load_blocks(&mut self, pos: ChunkPos) -> Result<(Arc<Chunk>, bool), Unusable> {
-        if let Some((chunk, _)) = self.unsaved_blocks.get(&pos) {
-            return Ok((Arc::clone(chunk), false));
+    /// Returns `None` if the chunk is not on the disk.
+    fn load_blocks(&mut self, pos: ChunkPos) -> Result<Option<Stored>, Unusable> {
+        if let Some((stored, _)) = self.unsaved_blocks.get(&pos) {
+            return Ok(Some(stored.clone()));
         }
         let decode = |nbt| anvil::decode(nbt, pos, DIMENSION);
-        let Some(Decoded { chunk, unknown }) = self.blocks.load(pos, decode)?.flatten() else {
-            return Ok((Arc::new(self.generator.generate(pos)), true));
+        let Some(Decoded { stored, unknown }) = self.blocks.load(pos, decode)?.flatten() else {
+            return Ok(None);
         };
         if !unknown.is_empty() {
             let names = anvil::shorten(&unknown);
             warn!(chunk = ?pos, names, "replaced unknown blocks or biomes");
             self.blocks.will_lose_something(pos);
         }
-        Ok((Arc::new(chunk), false))
+        Ok(Some(stored))
     }
 
     fn load_entities(&mut self, pos: ChunkPos) -> Result<Vec<Compound>, Unusable> {
@@ -484,7 +601,13 @@ impl Worker {
             let chunks = blocks
                 .iter()
                 .filter(|(pos, _)| RegionPos::from(**pos) == region)
-                .map(|(pos, (chunk, time))| (*pos, Some(anvil::encode(chunk, *pos, *time))));
+                .map(|(pos, (stored, time))| {
+                    let nbt = match stored {
+                        Stored::Finished(chunk) => anvil::encode(chunk, *pos, *time),
+                        Stored::Draft(draft) => anvil::encode_draft(draft, *pos, *time),
+                    };
+                    (*pos, Some(nbt))
+                });
             for pos in self.blocks.save(region, chunks) {
                 blocks.remove(&pos);
             }
@@ -530,11 +653,12 @@ fn test_dir() -> tempfile::TempDir {
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
+    use std::collections::HashSet;
     use std::time::{Duration, Instant};
 
     use proptest::prelude::*;
     use tempfile::TempDir;
-    use waterlemon_common::{TARGET_VERSION, files};
+    use waterlemon_common::{BlockPos, TARGET_VERSION, files};
     use waterlemon_nbt::{Tag, read_file, write_file};
 
     use super::region::Region;
@@ -542,14 +666,25 @@ mod tests {
     use super::*;
     use crate::BlockState;
 
-    const TERRAIN: Generator = Generator::Terrain { seed: 9 };
     const A: ChunkPos = ChunkPos { x: 0, z: 0 };
     const B: ChunkPos = ChunkPos { x: 1, z: 5 };
     /// The threads and the disk can be slow. Only a hopeless wait reaches this.
     const PATIENCE: Duration = Duration::from_secs(60);
 
     fn open(dir: &TempDir) -> (Storage, Level) {
-        Storage::open(dir.path(), TERRAIN).expect("a writable directory")
+        Storage::open(dir.path(), Generator::Flat).expect("a writable directory")
+    }
+
+    fn open_terrain(dir: &TempDir) -> (Storage, Level) {
+        let generator = Generator::Terrain { seed: 1 };
+        Storage::open(dir.path(), generator).expect("a writable directory")
+    }
+
+    impl Storage {
+        /// How many chunks are in the memory that are not finished
+        fn drafts(&self) -> usize {
+            self.makers.as_ref().map_or(0, Makers::drafts)
+        }
     }
 
     /// Waits for the chunk.
@@ -570,7 +705,7 @@ mod tests {
 
     /// A flat chunk that differs from all generated ones.
     fn marked(pos: ChunkPos) -> Unsaved {
-        let mut chunk = Generator::Flat.generate(pos);
+        let mut chunk = Chunk::clone(&Generator::flat_chunk());
         chunk.set_block(1, 300, 2, BlockState::STONE);
         Unsaved::Chunk(pos, Arc::new(chunk))
     }
@@ -652,6 +787,136 @@ mod tests {
         region.write(&[(A, Some(data))]).expect("a writable file");
     }
 
+    /// Loads one chunk after the other, so that the features always grow in the
+    /// same order.
+    fn load_all(storage: &Storage, chunks: &[ChunkPos]) -> Vec<Vec<u16>> {
+        let blocks = chunks.iter().map(|pos| {
+            let chunk = load(storage, *pos).chunk.expect("a chunk");
+            let sections = chunk.sections().iter();
+            sections
+                .flat_map(|section| section.blocks().iter().collect::<Vec<_>>())
+                .collect()
+        });
+        blocks.collect()
+    }
+
+    #[test]
+    fn features_do_not_end_at_chunks_that_were_created_earlier() {
+        // Places in an old forest
+        let chunks = [(54, 16), (55, 16), (55, 17), (53, 17)].map(|(x, z)| ChunkPos { x, z });
+        let dir = TempDir::new().expect("a temporary directory");
+        let (storage, level) = open_terrain(&dir);
+        let expected = load_all(&storage, &chunks);
+        storage.close(Vec::new(), &level).expect("a working disk");
+
+        let check = |found: &[Vec<u16>]| {
+            for (pos, (expected, found)) in chunks.iter().zip(expected.iter().zip(found)) {
+                let wrong = expected.iter().zip(found).filter(|(a, b)| a != b);
+                assert_eq!(wrong.count(), 0, "{pos:?}");
+            }
+        };
+
+        // A new start after every chunk
+        let dir = TempDir::new().expect("a temporary directory");
+        let mut found = Vec::new();
+        for pos in chunks {
+            let (storage, level) = open_terrain(&dir);
+            found.extend(load_all(&storage, &[pos]));
+            storage.close(Vec::new(), &level).expect("a working disk");
+        }
+        check(&found);
+        // The disk has the finished chunks, too.
+        let (storage, _) = open_terrain(&dir);
+        check(&load_all(&storage, &chunks));
+
+        // A memory in which only a few drafts have a place
+        let dir = TempDir::new().expect("a temporary directory");
+        let generator = Generator::Terrain { seed: 1 };
+        let opened = Storage::open_with(dir.path(), generator, 30);
+        let (storage, _) = opened.expect("a writable directory");
+        check(&load_all(&storage, &chunks));
+        assert!(storage.drafts() < 40, "{}", storage.drafts());
+    }
+
+    #[test]
+    fn drafts_leave_the_memory_if_nobody_needs_them() {
+        let dir = test_dir();
+        let (storage, level) = open_terrain(&dir);
+        load(&storage, A);
+        assert!(storage.drafts() > 0);
+        let deadline = Instant::now() + PATIENCE;
+        while storage.drafts() > 0 {
+            assert!(Instant::now() < deadline, "{}", storage.drafts());
+            assert!(storage.save_level(&level));
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn many_chunks_are_created_at_once() {
+        let dir = TempDir::new().expect("a temporary directory");
+        let (storage, level) = open_terrain(&dir);
+        let chunks = (0..100).map(|index| ChunkPos {
+            x: index % 10,
+            z: index / 10,
+        });
+        let mut missing: HashSet<_> = chunks.collect();
+        assert!(missing.iter().all(|pos| storage.load(*pos)));
+        while !missing.is_empty() {
+            let loaded = storage.loaded.recv_timeout(PATIENCE).expect("a chunk");
+            assert!(loaded.chunk.is_some());
+            assert!(missing.remove(&loaded.pos), "{:?}", loaded.pos);
+        }
+        storage.close(Vec::new(), &level).expect("a working disk");
+        // Closing while chunks are created
+        let (storage, level) = open_terrain(&dir);
+        for x in 20..60 {
+            assert!(storage.load(ChunkPos { x, z: 0 }));
+        }
+        storage.close(Vec::new(), &level).expect("a working disk");
+    }
+
+    #[test]
+    fn closes_although_nobody_takes_the_chunks() {
+        let dir = test_dir();
+        let (storage, level) = open_terrain(&dir);
+        // Their regions have different threads.
+        let chunks = [(0, 0), (40, 0), (0, 40), (40, 40)].map(|(x, z)| ChunkPos { x, z });
+        load_all(&storage, &chunks);
+        // Until all threads wait for someone who takes the chunks
+        let mut full = 0;
+        while full < 20 {
+            let accepted = chunks.iter().filter(|pos| storage.load(**pos));
+            full = if accepted.count() == 0 { full + 1 } else { 0 };
+            thread::sleep(Duration::from_millis(5));
+        }
+        let (done, closed) = channel();
+        thread::spawn(move || done.send(storage.close(Vec::new(), &level)));
+        let closed = closed.recv_timeout(PATIENCE).expect("an end");
+        closed.expect("a working disk");
+    }
+
+    #[test]
+    fn players_start_where_vanilla_lets_them_start() {
+        let dir = TempDir::new().expect("a temporary directory");
+        // The official client chose this place for a new world with this seed.
+        // With others, trees can grow there or not, because the order of its
+        // threads is not always the same.
+        let place = BlockPos {
+            x: -32,
+            y: 71,
+            z: 0,
+        };
+        let open = || {
+            let generator = Generator::Terrain { seed: 42 };
+            Storage::open(dir.path(), generator).expect("a writable directory")
+        };
+        let (storage, level) = open();
+        assert_eq!(level.spawn, place);
+        storage.close(Vec::new(), &level).expect("a working disk");
+        assert_eq!(open().1.spawn, place);
+    }
+
     #[test]
     fn world_is_the_same_after_a_restart() {
         let dir = test_dir();
@@ -665,7 +930,10 @@ mod tests {
         // The generator is only for new worlds.
         let (storage, loaded_level) =
             Storage::open(dir.path(), Generator::Flat).expect("an existing world");
-        assert_eq!((loaded_level.generator, loaded_level.time), (TERRAIN, 500));
+        assert_eq!(
+            (loaded_level.generator, loaded_level.time),
+            (Generator::Flat, 500)
+        );
         for pos in [A, B, far] {
             assert!(is_marked(&load(&storage, pos)), "{pos:?}");
         }
@@ -689,7 +957,7 @@ mod tests {
     fn world_cannot_be_opened_twice() {
         let dir = test_dir();
         let (storage, level) = open(&dir);
-        let error = Storage::open(dir.path(), TERRAIN).expect_err("already open");
+        let error = Storage::open(dir.path(), Generator::Flat).expect_err("already open");
         assert!(matches!(error, StorageError::InUse(_)), "{error}");
         storage.close(Vec::new(), &level).expect("a working disk");
         look(&dir, A);
@@ -708,7 +976,7 @@ mod tests {
 
         let start = Instant::now();
         let (storage, level) = loop {
-            match Storage::open(dir.path(), TERRAIN) {
+            match Storage::open(dir.path(), Generator::Flat) {
                 Err(StorageError::InUse(_)) if start.elapsed() < PATIENCE => {
                     thread::sleep(Duration::from_millis(5));
                 }

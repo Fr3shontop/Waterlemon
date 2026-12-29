@@ -3,12 +3,13 @@
 use std::sync::Arc;
 
 use waterlemon_common::ChunkPos;
+use waterlemon_data::synchronized::WORLDGEN_BIOME;
 
 use super::WorldgenError;
 use super::aquifer::{Aquifer, AquiferFunctions, Filling, Fluid};
 use super::biome::Biome;
 use super::carver::{Carver, Mask};
-use super::climate::{BiomeArea, BiomeMap, Biomes, ClimateFunctions, blur_seed};
+use super::climate::{BiomeArea, BiomeMap, Biomes, ClimateFunctions, blur_seed, quantize};
 use super::density::{Compiler, FunctionId, Functions, Sampler};
 use super::features::{Area, Decorations, Site, World};
 use super::parameters::Parameters;
@@ -17,7 +18,7 @@ use super::random::{PositionalRandom, WorldRandom};
 use super::surface::{RuleData, Surface};
 use super::values::Layers;
 use super::volume::Volume;
-use crate::{BlockState, Dimension};
+use crate::{BlockState, Chunk, Dimension};
 
 const LAVA: BlockState = BlockState::named("minecraft:lava");
 const DIRT: BlockState = BlockState::named("minecraft:dirt");
@@ -40,6 +41,11 @@ pub struct Overworld {
     surface: Surface,
     carvers: Vec<&'static Carver>,
     parameters: &'static Parameters,
+    /// Like [`Settings::spawn_target`](super::parameters::Settings), but the
+    /// values have the scale of climates.
+    spawn_target: Vec<Vec<(FunctionId, [i64; 2])>>,
+    /// The IDs of `biomes` in the registry `minecraft:worldgen/biome`
+    biome_ids: Vec<u16>,
     pub(super) decorations: Decorations,
     /// For the few features that need other random numbers than the rest
     region_random: PositionalRandom,
@@ -62,6 +68,10 @@ pub fn block_state(text: &str) -> Result<BlockState, WorldgenError> {
         .and_then(|properties| BlockState::parse(&format!("minecraft:{name}"), properties))
         .ok_or_else(|| WorldgenError::Missing(format!("block state {text}")))
 }
+
+/// The radius and the distance between two places of the searches for the
+/// first players, each around the best place of the one before
+const ORIGIN_SEARCHES: [(f32, f32); 2] = [(2048.0, 512.0), (512.0, 32.0)];
 
 impl Overworld {
     pub fn new(
@@ -108,6 +118,17 @@ impl Overworld {
             random,
             layers,
         };
+        let spawn_target = settings.spawn_target.iter().map(|climate| {
+            let functions = climate
+                .iter()
+                .map(|(function, range)| Ok((compiler.compile(function)?, range.map(quantize))));
+            functions.collect::<Result<_, WorldgenError>>()
+        });
+        let spawn_target = spawn_target.collect::<Result<_, _>>()?;
+        let biome_ids = names.iter().map(|name| {
+            let id = WORLDGEN_BIOME.id(&format!("minecraft:{name}"));
+            id.ok_or_else(|| WorldgenError::Missing(format!("ID of the biome {name}")))
+        });
         let rule = &settings.material_rule;
         let surface = Surface::new(rule, rules, &mut compiler, level, settings.sea_level, stone)?;
         Ok(Self {
@@ -133,6 +154,8 @@ impl Overworld {
             region_random: random_for("minecraft:worldgen_region_random"),
             decorations: Decorations::new(parameters, &biomes)?,
             parameters,
+            spawn_target,
+            biome_ids: biome_ids.collect::<Result<_, _>>()?,
             surface,
             biomes,
             carvers: carvers.collect::<Result<_, _>>()?,
@@ -147,6 +170,50 @@ impl Overworld {
         })
     }
 
+    /// The chunk around which the first players start
+    pub fn origin(&self) -> ChunkPos {
+        let mut sampler = Sampler::new(&self.functions);
+        let mut best = self.spawn_fitness(&mut sampler, [0, 0]);
+        let mut origin = [0, 0];
+        for (max_radius, step) in ORIGIN_SEARCHES {
+            let center = origin;
+            let (mut angle, mut radius) = (0.0_f32, step);
+            while radius <= max_radius {
+                let (sin, cos) = f64::from(angle).sin_cos();
+                let distance = f64::from(radius);
+                let place = [
+                    center[0] + (sin * distance) as i32,
+                    center[1] + (cos * distance) as i32,
+                ];
+                let fitness = self.spawn_fitness(&mut sampler, place);
+                if fitness < best {
+                    (best, origin) = (fitness, place);
+                }
+                angle += step / radius;
+                if f64::from(angle) > std::f64::consts::TAU {
+                    angle = 0.0;
+                    radius += step;
+                }
+            }
+        }
+        let [x, z] = origin.map(|coordinate| coordinate >> 4);
+        ChunkPos { x, z }
+    }
+
+    /// How bad a place is for the first players
+    fn spawn_fitness(&self, sampler: &mut Sampler, [x, z]: [i32; 2]) -> i64 {
+        let cube = [x & !3, 0, z & !3];
+        let climates = self.spawn_target.iter().map(|climate| {
+            let functions = climate.iter().map(|(function, [min, max])| {
+                let value = quantize(sampler.value(*function, cube));
+                (value - max).max(min - value).max(0).pow(2)
+            });
+            functions.sum::<i64>()
+        });
+        let distance = i64::from(x).pow(2) + i64::from(z).pow(2);
+        climates.min().unwrap_or(0) * 2048 * 2048 + distance
+    }
+
     /// The first step: the biomes of a chunk
     pub fn biomes(&self, pos: ChunkPos) -> Biomes {
         let mut sampler = Sampler::new(&self.functions);
@@ -158,7 +225,7 @@ impl Overworld {
 
     /// Starts to create the ground of a chunk. `biomes` are those of the chunk
     /// and the eight around it, first all along x and then the next z.
-    pub fn build<'a>(&'a self, pos: ChunkPos, biomes: &'a [Arc<Biomes>; 9]) -> Builder<'a> {
+    fn build<'a>(&'a self, pos: ChunkPos, biomes: &'a [Arc<Biomes>; 9]) -> Builder<'a> {
         let chunk = ProtoChunk::new(pos, self.dimension, Arc::clone(&biomes[4]));
         let [min_x, min_z] = chunk.start();
         let volume = Volume {
@@ -195,6 +262,21 @@ impl Overworld {
 }
 
 impl Overworld {
+    /// The first four steps for a chunk. `biomes` are those of the chunk and the
+    /// ones around it, first all along x and then the next z.
+    pub fn ground(&self, pos: ChunkPos, biomes: &[Arc<Biomes>; 9]) -> ProtoChunk {
+        let mut builder = self.build(pos, biomes);
+        builder.fill();
+        builder.cover();
+        builder.carve();
+        builder.finish()
+    }
+
+    /// Turns the chunk into the form for the game, without light.
+    pub fn finish(&self, chunk: &ProtoChunk) -> Chunk {
+        chunk.to_chunk(&self.biome_ids)
+    }
+
     /// Adds ores, lakes, trees and plants to the chunk in the middle. They can
     /// reach into the eight chunks around it, so all nine need their ground.
     /// The chunks are first all along x and then the next z.
@@ -253,11 +335,7 @@ impl Overworld {
                 x: center.x + x as i32 - 1,
                 z: center.z + z as i32 - 1,
             };
-            let mut builder = self.build(pos, &around);
-            builder.fill();
-            builder.cover();
-            builder.carve();
-            builder.finish()
+            self.ground(pos, &around)
         });
         chunks.collect()
     }
@@ -365,6 +443,23 @@ impl Builder<'_> {
         }
         Some(filling)
     }
+}
+
+/// A chunk with hills, trees and a dungeon next to it for tests of other modules
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+pub(crate) fn example_chunk() -> Chunk {
+    static CHUNK: std::sync::LazyLock<Chunk> = std::sync::LazyLock::new(|| {
+        let parameters = Parameters::get().expect("the parameters");
+        let world = Overworld::new(parameters, Dimension::OVERWORLD, 1).expect("a world");
+        let mut chunks = world.area(ChunkPos { x: 54, z: 16 });
+        let area: &mut [ProtoChunk; 9] = chunks.as_mut_slice().try_into().expect("nine");
+        world.decorate(area.each_mut());
+        let mut chunk = world.finish(&chunks[4]);
+        crate::light::light_chunk(&mut chunk);
+        chunk
+    });
+    CHUNK.clone()
 }
 
 #[cfg(test)]
@@ -528,6 +623,48 @@ mod tests {
             _ => panic!("{bee:?}"),
         });
         assert_eq!(ticks.collect::<Vec<_>>(), [42, 378]);
+    }
+
+    /// Recorded from `getOrigin` of the official generator
+    #[test]
+    fn players_start_around_the_same_chunk_as_in_vanilla() {
+        for (seed, x, z) in [
+            (1, 10, 10),
+            (42, -2, 0),
+            (26, -7, 0),
+            (-7_213_467_891_234_567, -4, -4),
+            (0, -2, 0),
+            (123_456_789, 4, -3),
+            (9, 0, 0),
+        ] {
+            let parameters = Parameters::get().expect("the parameters");
+            let world = Overworld::new(parameters, Dimension::OVERWORLD, seed);
+            let origin = world.expect("a world").origin();
+            assert_eq!(origin, ChunkPos { x, z }, "seed {seed}");
+        }
+    }
+
+    #[test]
+    fn a_chunk_can_be_put_away_and_used_again() {
+        let parameters = Parameters::get().expect("the parameters");
+        let world = Overworld::new(parameters, Dimension::OVERWORLD, 1).expect("a world");
+        let mut chunks = world.area(ChunkPos { x: 54, z: 16 });
+        let area: &mut [ProtoChunk; 9] = chunks.as_mut_slice().try_into().expect("nine");
+        world.decorate(area.each_mut());
+        for proto in chunks {
+            let chunk = world.finish(&proto);
+            let again = ProtoChunk::from_chunk(proto.pos, &chunk, Arc::clone(&proto.biomes));
+            assert!(again.blocks() == proto.blocks());
+            assert_eq!(again.contents, proto.contents);
+            assert!(again.has_same_heights(&proto));
+            // Biomes: the lowest and the highest cube of a corner
+            let sections = chunk.sections();
+            let ids = [&sections[0], &sections[23]].map(|section| section.biomes());
+            let ids = [ids[0].get(0), ids[1].get(63)];
+            let of_cube = |cube| world.biome_ids[usize::from(proto.biomes.of_cube(cube))];
+            let [x, z] = [proto.pos.x * 4, proto.pos.z * 4];
+            assert_eq!(ids, [of_cube([x, -16, z]), of_cube([x + 3, 79, z + 3])]);
+        }
     }
 
     #[test]

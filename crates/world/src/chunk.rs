@@ -371,11 +371,10 @@ fn has_fluid(state: BlockState) -> bool {
 mod tests {
     use super::*;
     use crate::Generator;
-    use waterlemon_common::ChunkPos;
 
     #[test]
     fn heights_follow_every_change() {
-        let mut chunk = Generator::Flat.generate(ChunkPos { x: 0, z: 0 });
+        let mut chunk = Chunk::clone(&Generator::flat_chunk());
         let block = |name: &str| BlockState::named(&format!("minecraft:{name}"));
         // The height above the lowest layer: surface, ocean floor, motion
         // blocking and the same without leaves.

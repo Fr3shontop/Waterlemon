@@ -8,7 +8,7 @@ Waterlemon is an independent server engine for Minecraft: Java Edition 26.3, wri
 
 ## Status
 
-The project is at an early stage. Players can join with the official client and explore a world with simple terrain. They see each other, break and place blocks, use their inventory, chat, fight, die and start again. Administrators have commands, roles and bans. The world and the players are saved in the format of vanilla. **Most of vanilla is still missing**, e.g. creatures, crafting, containers, flowing water and redstone. [Game mechanics](docs/architecture/gameplay.md) has the full list. [TASK.md](TASK.md) tracks the progress.
+The project is at an early stage. Players can join with the official client and explore a world with the land, caves and plants of vanilla, but without structures. They see each other, break and place blocks, use their inventory, chat, fight, die and start again. Administrators have commands, roles and bans. The world and the players are saved in the format of vanilla. **Most of vanilla is still missing**, e.g. creatures, crafting, containers, flowing water and redstone. [Game mechanics](docs/architecture/gameplay.md) has the full list. [TASK.md](TASK.md) tracks the progress.
 
 | Item | Value |
 | --- | --- |

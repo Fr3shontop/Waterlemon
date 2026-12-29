@@ -220,8 +220,13 @@ pub struct Biomes {
     present: u64,
 }
 
+/// Climates are compared as whole numbers.
+pub fn quantize(value: f32) -> i64 {
+    (value * SCALE) as i64
+}
+
 fn climate_of(values: [f32; DIMENSIONS]) -> Climate {
-    values.map(|value| (value * SCALE) as i64)
+    values.map(quantize)
 }
 
 impl Biomes {
@@ -308,35 +313,104 @@ impl BiomeArea<'_> {
 
     /// The biome of a block, for which the borders are blurred
     pub fn of_block(&self, block: [i32; 3]) -> u16 {
-        let shifted = block.map(|coordinate| coordinate - 2);
-        let cube = shifted.map(|coordinate| coordinate >> 2);
-        let inside = shifted.map(|coordinate| f64::from(coordinate & 3) / 4.0);
-        let corners = (0..8).map(|corner| {
-            // The bits are for x, y and z.
-            let step = [corner >> 2 & 1, corner >> 1 & 1, corner & 1];
-            let corner = [0, 1, 2].map(|axis| cube[axis] + step[axis]);
-            let distance = [0, 1, 2].map(|axis| inside[axis] - f64::from(step[axis]));
-            (self.blurred_distance(corner, distance), corner)
-        });
-        let nearest = corners.reduce(|best, other| if best.0 > other.0 { other } else { best });
-        self.of_cube(nearest.map_or(cube, |(_, corner)| corner))
+        self.corners(cube_of(block)).nearest(block)
     }
 
-    fn blurred_distance(&self, corner: [i32; 3], distance: [f64; 3]) -> f64 {
+    fn corners(&self, cube: [i32; 3]) -> Corners {
+        let places = CORNERS.map(|step| [0, 1, 2].map(|axis| cube[axis] + step[axis]));
+        let biomes = places.map(|place| self.of_cube(place));
+        let is_uniform = biomes.iter().all(|biome| *biome == biomes[0]);
+        Corners {
+            cube,
+            biomes,
+            shifts: (!is_uniform).then(|| places.map(|place| self.shift(place))),
+        }
+    }
+
+    /// How far the center of a cube is moved
+    fn shift(&self, cube: [i32; 3]) -> [f64; 3] {
         let mut state = self.blur_seed;
-        for value in corner.iter().chain(&corner) {
+        for value in cube.iter().chain(&cube) {
             state = scramble(state, i64::from(*value));
         }
-        let mut offset = || {
+        [(); 3].map(|()| {
             let share = (state >> 24).rem_euclid(1024) as f64 / 1024.0;
             state = scramble(state, self.blur_seed);
             (share - 0.5) * 0.9
+        })
+    }
+}
+
+/// The distances to the cubes whose centers are around a block
+const CORNERS: [[i32; 3]; 8] = [
+    [0, 0, 0],
+    [0, 0, 1],
+    [0, 1, 0],
+    [0, 1, 1],
+    [1, 0, 0],
+    [1, 0, 1],
+    [1, 1, 0],
+    [1, 1, 1],
+];
+
+/// The first of the eight cubes whose centers are around a block
+fn cube_of(block: [i32; 3]) -> [i32; 3] {
+    block.map(|coordinate| (coordinate - 2) >> 2)
+}
+
+#[derive(Debug)]
+struct Corners {
+    cube: [i32; 3],
+    biomes: [u16; 8],
+    /// `None` if all biomes are equal
+    shifts: Option<[[f64; 3]; 8]>,
+}
+
+impl Corners {
+    fn nearest(&self, block: [i32; 3]) -> u16 {
+        let Some(shifts) = &self.shifts else {
+            return self.biomes[0];
         };
-        let [x, y, z] = distance.map(|distance| {
-            let distance = distance + offset();
-            distance * distance
-        });
-        z + y + x
+        let inside = block.map(|coordinate| f64::from((coordinate - 2) & 3) / 4.0);
+        let mut nearest = (f64::INFINITY, self.biomes[0]);
+        for ((step, shift), biome) in CORNERS.iter().zip(shifts).zip(self.biomes) {
+            let [x, y, z] = [0, 1, 2].map(|axis| {
+                let distance = inside[axis] - f64::from(step[axis]) + shift[axis];
+                distance * distance
+            });
+            let distance = z + y + x;
+            if distance < nearest.0 {
+                nearest = (distance, biome);
+            }
+        }
+        nearest.1
+    }
+}
+
+/// Finds the biomes of many blocks. Is fast if each one is near the one before.
+pub struct BiomeFinder<'a> {
+    area: BiomeArea<'a>,
+    /// The biomes that the area has, see [`Biomes::present`]
+    pub present: u64,
+    last: Option<Corners>,
+}
+
+impl<'a> BiomeFinder<'a> {
+    pub fn new(area: BiomeArea<'a>) -> Self {
+        let chunks = area.chunks.iter();
+        Self {
+            present: chunks.fold(0, |all, chunk| all | chunk.present),
+            area,
+            last: None,
+        }
+    }
+
+    /// The same as [`BiomeArea::of_block`]
+    pub fn of_block(&mut self, block: [i32; 3]) -> u16 {
+        let cube = cube_of(block);
+        let last = self.last.take().filter(|last| last.cube == cube);
+        let corners = last.unwrap_or_else(|| self.area.corners(cube));
+        self.last.insert(corners).nearest(block)
     }
 }
 

@@ -53,7 +53,8 @@ The official report for 26.3 lists five states: `handshake`, `status`, `login`, 
 | --- | --- |
 | Sockets, sessions, timeouts | Tokio |
 | Everything that happens in the world | the game thread, which owns the world and the players |
-| Reading, generating, lighting and saving chunks | up to four threads of the [world](world.md) |
+| Reading, lighting and saving chunks | up to four threads of the [world](world.md#threads) |
+| Creating new chunks | up to eight threads of the [world](world.md#threads), half as many as the processor has |
 | Encoding and compressing chunks for clients | the pool for blocking work of Tokio |
 | Reading the console | a thread that only passes the lines on |
 
@@ -65,6 +66,7 @@ The game thread runs 20 ticks per second. It never waits for the network or the 
 | ticks of the game → player, 600 | the player reads too slowly and is disconnected |
 | lines of the console → game, 16 | the console is read later |
 | game → threads of the world, 1024 each | the game tries again in the next tick |
+| threads of the world → threads that create chunks, 1024 | the game asks for the chunk again later |
 | loaded chunks → game, 256 | the threads of the world wait |
 
 Commands run in the game thread, so they never see a half finished tick. `/stop` closes the channel through which players join. The server notices that and stops like after Ctrl+C.

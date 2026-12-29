@@ -777,16 +777,30 @@ fn session_ends_if_no_place_can_be_loaded() {
 }
 
 #[test]
+fn clients_blur_the_borders_of_biomes_like_the_generator() {
+    let (mut world, _dir) = World::new();
+    let generator = Generator::Terrain { seed: 42 };
+    world.game.world.level.generator = generator;
+    let login = world.game.login(1, GameMode::Survival);
+    assert_eq!(login.hashed_seed, generator.hashed_seed());
+}
+
+#[test]
 fn new_players_stand_on_dry_ground_without_trees() {
-    let generator = Generator::Terrain { seed: 26 };
+    let dir = TempDir::new().expect("a temporary directory");
+    let generator = Generator::Terrain { seed: 1 };
+    let (storage, _) = Storage::open(dir.path(), generator).expect("a new world");
     let mut trees = 0;
-    for x in 0..40 {
+    // The edge of a forest
+    for x in 48..60 {
         let wanted = BlockPos {
             x: x * 16,
             y: 0,
-            z: 0,
+            z: 256,
         };
-        let chunk = generator.generate(wanted.into());
+        assert!(storage.load(wanted.into()));
+        let loaded = wait_for(|| storage.loaded()).expect("an answer");
+        let chunk = loaded.chunk.expect("a chunk");
         let place = place_to_stand(&chunk, wanted);
         let block = |y| {
             chunk

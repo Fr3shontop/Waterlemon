@@ -7,7 +7,9 @@ use waterlemon_common::ChunkPos;
 use waterlemon_nbt::Compound;
 
 use super::climate::Biomes;
-use crate::{BlockState, Dimension, HeightMap};
+use crate::chunk::{SECTION_BIOMES, SECTION_BLOCKS, Section};
+use crate::palette::Palette;
+use crate::{BlockEntity, BlockState, Chunk, Dimension, HeightMap};
 
 const WIDTH: i32 = 16;
 const COLUMNS: usize = 256;
@@ -49,6 +51,77 @@ impl ProtoChunk {
         }
     }
 
+    /// Takes over the blocks of a chunk. Its heights count as those of the
+    /// ground.
+    pub fn from_chunk(pos: ChunkPos, chunk: &Chunk, biomes: Arc<Biomes>) -> Self {
+        let mut proto = Self::new(pos, Dimension::OVERWORLD, biomes);
+        let blocks = chunk
+            .sections()
+            .iter()
+            .flat_map(|section| section.blocks().iter());
+        for (block, id) in proto.blocks.iter_mut().zip(blocks) {
+            *block = BlockState::new(id).unwrap_or(BlockState::AIR);
+        }
+        proto.heights = HeightMap::ALL.map(|map| {
+            let heights = chunk.heights(map).iter();
+            heights
+                .map(|height| chunk.min_y() + i32::from(*height))
+                .collect()
+        });
+        let [min_x, min_z] = proto.start();
+        let contents = chunk.block_entities().iter();
+        let contents = contents.filter(|(_, entity)| !entity.data.is_empty());
+        proto.contents = contents
+            .map(|((x, y, z), entity)| ([min_x + x, *y, min_z + z], entity.data.clone()))
+            .collect();
+        proto.finish_ground();
+        proto
+    }
+
+    /// The form for the game, without light. `biome_ids` are the IDs in the
+    /// registry `minecraft:worldgen/biome`.
+    pub fn to_chunk(&self, biome_ids: &[u16]) -> Chunk {
+        let [min_x, min_z] = self.start();
+        let min_cube = [min_x / 4, self.bottom() / 4, min_z / 4];
+        let sections = self.blocks.as_chunks::<SECTION_BLOCKS>().0.iter();
+        let sections = (0..).zip(sections).map(|(number, blocks)| {
+            let biomes = (0..SECTION_BIOMES as i32).map(|index| {
+                let [x, y, z] = min_cube;
+                let cube = [
+                    x + index % 4,
+                    y + number * 4 + index / 16,
+                    z + index / 4 % 4,
+                ];
+                let biome = usize::from(self.biomes.of_cube(cube));
+                biome_ids.get(biome).copied().unwrap_or(0)
+            });
+            let blocks = blocks.iter().map(|block| block.id());
+            Section::new(Palette::new(blocks), Palette::new(biomes))
+        });
+        let sections: Vec<_> = sections.collect();
+        let entity = |block| BlockState::new(block)?.block_facts().entity_type;
+        let with_entities = sections.iter().enumerate();
+        let with_entities = with_entities
+            .filter(|(_, section)| section.blocks.may_contain(|block| entity(block).is_some()));
+        let mut entities = BTreeMap::new();
+        for (number, section) in with_entities {
+            for (index, block) in section.blocks.iter().enumerate() {
+                let Some(kind) = entity(block) else {
+                    continue;
+                };
+                let layer = (number * WIDTH as usize + index / COLUMNS) as i32;
+                let column = (index % COLUMNS) as i32;
+                let pos = (column % 16, self.bottom() + layer, column / 16);
+                let data = self.contents.get(&[min_x + pos.0, pos.1, min_z + pos.2]);
+                let data = data.cloned().unwrap_or_default();
+                entities.insert(pos, BlockEntity { kind, data });
+            }
+        }
+        let mut chunk = Chunk::new(self.dimension, sections, Compound::new());
+        chunk.block_entities = entities;
+        chunk
+    }
+
     /// The smallest x and z
     pub fn start(&self) -> [i32; 2] {
         [self.pos.x * WIDTH, self.pos.z * WIDTH]
@@ -71,6 +144,7 @@ impl ProtoChunk {
     }
 
     /// The blocks from the bottom to the top, in the order y, z, x
+    #[cfg(test)]
     pub fn blocks(&self) -> &[BlockState] {
         &self.blocks
     }
@@ -97,9 +171,12 @@ impl ProtoChunk {
         let Some(index) = self.index(block) else {
             return;
         };
-        self.blocks[index] = state;
+        let old = std::mem::replace(&mut self.blocks[index], state);
         if !self.contents.is_empty() {
             self.contents.remove(&block);
+        }
+        if old == state {
+            return;
         }
         let [x, y, z] = block;
         let column = Self::column([x, z]);
@@ -129,6 +206,20 @@ impl ProtoChunk {
     /// Remembers the heights before anything is added to the ground.
     pub fn finish_ground(&mut self) {
         self.ground = [self.heights[0].clone(), self.heights[1].clone()];
+    }
+
+    /// The heights before anything was added to the ground
+    pub fn ground(&self) -> &[Vec<i32>; 2] {
+        &self.ground
+    }
+
+    pub fn set_ground(&mut self, ground: [Vec<i32>; 2]) {
+        self.ground = ground;
+    }
+
+    #[cfg(test)]
+    pub fn has_same_heights(&self, other: &Self) -> bool {
+        self.heights == other.heights
     }
 
     /// The layer above the ground or the water on it
