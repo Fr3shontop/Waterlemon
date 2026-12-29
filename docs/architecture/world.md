@@ -14,6 +14,9 @@ A world has the format of Minecraft 26.3 (data version 5023), so the official ga
 | `data/minecraft/world_clocks.dat` | the time of day |
 | `dimensions/minecraft/overworld/region/r.X.Z.mca` | the chunks |
 | `dimensions/minecraft/overworld/region/c.X.Z.mcc` | a single chunk that is larger than 1 MiB |
+| `dimensions/minecraft/overworld/entities/r.X.Z.mca` | the items on the ground and the falling blocks |
+| `players/data/UUID.dat` | position, items, health and game mode of a player |
+| `players/data/UUID.dat_old` | the version before the last save |
 | `session.lock` | locked as long as a server uses the world |
 
 Values that Waterlemon does not know, e.g. from mods, structures or entities of vanilla, stay in the files as they are.
@@ -42,9 +45,9 @@ An interruption at any moment leaves the old or the new version of every chunk. 
 
 | Event | What can get lost |
 | --- | --- |
-| normal stop, also after an internal error | nothing |
+| normal stop, also after an internal error, SIGTERM or closing the console | nothing |
 | crash of the process or the computer | changes since the last save, which happens every 60 seconds |
-| full or broken disk | nothing as long as the server runs: it keeps the chunks in memory and tries again |
+| full or broken disk | nothing as long as the server runs: it keeps everything in memory and tries again |
 
 ### Damaged and foreign files
 
@@ -54,6 +57,9 @@ An interruption at any moment leaves the old or the new version of every chunk. 
 | lost list of chunks in a region file | the same |
 | unknown blocks or biomes | a warning, they become air and plains; the region file is copied as well |
 | chunk of another game version, LZ4, read error | an error in the log; the place stays empty for players and the chunk is never replaced |
+| damaged entities of a chunk | like a damaged chunk, but only the entities are lost |
+| damaged file of a player | an error in the log; the server copies the file and uses `UUID.dat_old`, without that it is a new player |
+| player of another game version, read error | the player cannot join and the file is not changed |
 | damaged `level.dat` | the server uses `level.dat_new` or `level.dat_old` |
 | no usable `level.dat`, but a world | the server does not start and changes nothing |
 | the world is used by another program | the server does not start |
@@ -95,4 +101,5 @@ Chunks get their light in two steps: without neighbours on the threads of the wo
 
 - There is only the Overworld. The other dimensions exist in the settings, but not in the game.
 - Worlds of other game versions are not converted. Open them in Minecraft 26.3 once, with a copy.
-- Entities, scheduled ticks and structures in worlds of vanilla are kept, but nothing happens with them.
+- Creatures, scheduled ticks and structures in worlds of vanilla are kept, but nothing happens with them.
+- Players and chunks are not saved at exactly the same moment. After a crash of the computer, an item can exist twice or be lost.

@@ -26,12 +26,19 @@ Other packets of the client in this state, e.g. its settings and brand, are igno
 | Step | Packet | ID | Meaning |
 | ---: | --- | ---: | --- |
 | 1 | `login` | 50 | the dimension, the game mode and the distances |
-| 2 | `player_position` | 73 | the first teleport to the spawn point |
-| 3 | `player_info_update` | 71 | adds the player to the player list of the client |
-| 4 | `game_event` 13 | 39 | the chunks are coming; without it the loading screen never closes |
-| 5 | `set_chunk_cache_center` | 96 | the chunk of the player |
+| 2 | `player_abilities` | 65 | what the game mode allows |
+| 3 | `set_held_slot` | 107 | the selected slot |
+| 4 | `player_position` | 73 | the first teleport, to the last position or the spawn point |
+| 5 | `player_info_update` | 71 | adds the players to the list of the client |
 | 6 | `set_time` | 115 | repeated every second |
-| 7 | `chunk_batch_start`, `level_chunk_with_light`, `chunk_batch_finished` | 12, 46, 11 | groups of chunks |
+| 7 | `set_default_spawn_position` | 99 | where compasses point to |
+| 8 | `game_event` 13 | 39 | the chunks are coming; without it the loading screen never closes |
+| 9 | `set_chunk_cache_center` | 96 | the chunk of the player |
+| 10 | `system_chat` | 124 | who joined |
+| 11 | `set_health`, `container_set_content` | 106, 18 | health and items |
+| 12 | `chunk_batch_start`, `level_chunk_with_light`, `chunk_batch_finished` | 12, 46, 11 | groups of chunks |
+
+The client answers with `player_loaded` (44) when it shows the world. Until then, but for at most 3 seconds, the player can neither act nor get hurt.
 
 ### Chunks
 
@@ -52,6 +59,8 @@ Other packets of the client in this state, e.g. its settings and brand, are igno
 
 The packed values fill whole 64-bit numbers. A value never crosses the border between two numbers, and the length of the array is not sent, because the client can calculate it.
 
+Clients calculate light themselves. They cannot know what shines in from chunks that they do not have, so `light_update` (49) contains the light of the chunks at the edge of the view when it changes.
+
 ### Movement
 
 The client moves by itself and reports the result. The server checks every report:
@@ -59,12 +68,25 @@ The client moves by itself and reports the result. The server checks every repor
 | Check | Reaction |
 | --- | --- |
 | a coordinate or angle is not a finite number | disconnect |
-| more than 10 blocks since the last accepted position | teleport back |
+| the way is too long, blocked or leads into a chunk that is not loaded | teleport back |
 | a report before the client confirmed the last teleport | ignored |
 
 Positions are limited to ±30,000,000 blocks horizontally and ±20,000,000 vertically, like in vanilla. In 26.3 `accept_teleportation` also contains a position, which goes through the same checks.
 
-The limit of 10 blocks is a rule of Waterlemon. The server does not know yet whether there are blocks in the way.
+### Actions
+
+| Packet of the client | Answer |
+| --- | --- |
+| digging, `use_item_on` | the changed blocks for everybody, then `block_changed_ack` for the client |
+| `container_click`, `set_creative_mode_slot` | the slots in which the client is wrong |
+| `attack` | `damage_event`, sounds and `set_entity_motion` |
+| `client_command` 0 after a death | `respawn` (84), a teleport, `game_event` 13, then health and items; the client keeps the chunks |
+| `chat` | `system_chat` for everybody, so messages are not signed |
+| `chat_command` | the message that the command does not exist |
+
+### Other players and entities
+
+`add_entity` (1) and `remove_entities` (78) follow the view distance and the range of the entity in vanilla. In between, short steps are sent as differences and everything else as `entity_position_sync` (35). Only spectators see other spectators.
 
 ### Leaving
 
@@ -73,6 +95,9 @@ The limit of 10 blocks is a rule of Waterlemon. The server does not know yet whe
 | no answer to `keep_alive` within 15 seconds, or a wrong one | `disconnect.timeout` |
 | the same player joined again | `multiplayer.disconnect.duplicate_login` |
 | invalid position | `multiplayer.disconnect.invalid_player_movement` |
+| the player floats in the air | `multiplayer.disconnect.flying` |
+| an attack on an item or on the own body | `multiplayer.disconnect.invalid_entity_attacked` |
+| the saved data of the player cannot be read | `multiplayer.disconnect.invalid_player_data` |
 | the server stops | `multiplayer.disconnect.server_shutdown` |
 | the server is full, already during the login | `multiplayer.disconnect.server_full` |
 
@@ -88,12 +113,12 @@ The client gets 3 seconds to read the message before the connection is closed. A
 
 ## Not supported yet
 
-- The players do not see each other and nobody can change a block. The game mode is Adventure, in which the client does not try to.
+- [Game mechanics](../architecture/gameplay.md#not-supported-yet) lists what is missing in the game.
 - Every other packet that a 26.3 client may send in Play is accepted and ignored.
-- The view distance that the client asks for is ignored.
+- The view distance and the visible parts of the skin that the client asks for are ignored.
 
 ## Checks
 
 - The expected bytes in the tests were written by the official 26.3 classes. That includes a chunk with every kind of palette, block entities and light.
 - The tags are the same as those that the official server sends, including their order.
-- The unmodified official 26.3 client joined, walked and sprinted over several chunks, stayed longer than the time limit of `keep_alive`, was moved back after a jump over 300 blocks, and showed the right messages after a second login and a shutdown.
+- The unmodified official 26.3 client joined, walked and sprinted over several chunks, stayed longer than the time limit of `keep_alive`, was moved back after a jump over 300 blocks, and showed the right messages after a second login and a shutdown. [Game mechanics](../architecture/gameplay.md#checks) describes the checks of the game itself.

@@ -121,16 +121,16 @@
 
 ## Stage 7 — Tick loop and game mechanics
 
-- [ ] Design a controlled tick loop.
+- [x] Design a controlled tick loop.
 - [x] Add tick time and delay metrics.
-- [ ] Implement basic block updates.
-- [ ] Implement player interactions with blocks.
-- [ ] Implement basic entities.
-- [ ] Implement basic movement and collision mechanics.
-- [ ] Implement the inventory and slot synchronization.
-- [ ] Implement chat.
-- [ ] Implement basic damage and death.
-- [ ] Add regression tests for the mechanics.
+- [x] Implement basic block updates.
+- [x] Implement player interactions with blocks.
+- [x] Implement basic entities.
+- [x] Implement basic movement and collision mechanics.
+- [x] Implement the inventory and slot synchronization.
+- [x] Implement chat.
+- [x] Implement basic damage and death.
+- [x] Add regression tests for the mechanics.
 
 **Acceptance:** every completed mechanic has tests and is verified in the client. Do not call the whole game vanilla-compatible while mechanics are missing.
 

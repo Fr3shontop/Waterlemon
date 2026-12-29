@@ -8,7 +8,7 @@ Waterlemon is an independent server engine for Minecraft: Java Edition 26.3, wri
 
 ## Status
 
-The project is at an early stage. Players can join with the official client and explore a world with simple terrain, which is saved in the format of vanilla. **There are no game mechanics yet**: nobody can change blocks, and the players do not see each other. [TASK.md](TASK.md) tracks the progress.
+The project is at an early stage. Players can join with the official client and explore a world with simple terrain. They see each other, break and place blocks, use their inventory, chat, fight, die and start again. The world and the players are saved in the format of vanilla. **Most of vanilla is still missing**, e.g. creatures, crafting, containers, flowing water, redstone and commands. [Game mechanics](docs/architecture/gameplay.md) has the full list. [TASK.md](TASK.md) tracks the progress.
 
 | Item | Value |
 | --- | --- |
@@ -29,7 +29,7 @@ You need a current stable [Rust](https://rustup.rs/) and a C compiler, e.g. `bui
 cargo run
 ```
 
-The server listens on port 25565 until you press Ctrl+C. To see it in the game, start Minecraft 26.3 on the same computer and add a server with the address `localhost`.
+The server listens on port 25565 until you press Ctrl+C. Then it saves the world and stops. To see it in the game, start Minecraft 26.3 on the same computer and add a server with the address `localhost`.
 
 ### Configuration
 
@@ -61,6 +61,7 @@ cargo run -- --help
 
 - [Architecture](docs/architecture/overview.md)
 - [The world: files, light and terrain](docs/architecture/world.md)
+- [Game mechanics and what is missing](docs/architecture/gameplay.md)
 - [Data sources for 26.3](docs/protocol/data-sources.md)
 - [Handshake and Status](docs/protocol/handshake-and-status.md)
 - [Login](docs/protocol/login.md)
