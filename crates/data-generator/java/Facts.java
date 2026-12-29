@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.StringJoiner;
 import java.util.function.Predicate;
+import java.util.function.ToIntFunction;
 import java.util.stream.Stream;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
@@ -31,13 +32,17 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.HangingSignItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.StandingAndWallBlockItem;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.ScheduledTickAccess;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.PathBlock;
+import net.minecraft.world.level.block.FarmlandBlock;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.FenceBlock;
@@ -86,21 +91,30 @@ public class Facts {
         var supports = Arrays.stream(allStates).parallel()
                 .map(state -> supports(state, allStates)).toArray(String[]::new);
 
+        var conflicts = Arrays.stream(allStates).parallel()
+                .map(state -> conflicts(state, allStates)).toArray(String[]::new);
+
+        ToIntFunction<String> indexOf = sides -> neighbors.computeIfAbsent(sides, key -> neighbors.size());
+        var level = PlacementLevel.create();
         var states = new ArrayList<String>();
         for (int id = 0; id < allStates.length; id++) {
-            var supportIndex = supports[id] == null
-                    ? null : neighbors.computeIfAbsent(supports[id], key -> neighbors.size());
-            states.add(state(allStates[id], shapes, faces, supportIndex));
+            var state = allStates[id];
+            var fields = state(state, shapes, faces)
+                    .add("gives_way", state.canBeReplaced(new Placing(level, Direction.UP, false, 0, 0, 0.5)));
+            if (supports[id] != null) {
+                fields.add("supports", indexOf.applyAsInt(supports[id]));
+            }
+            if (conflicts[id] != null) {
+                fields.add("conflicts", indexOf.applyAsInt(conflicts[id]));
+            }
+            states.add(fields.toString());
         }
         var blocks = new ArrayList<String>();
         for (Block block : BuiltInRegistries.BLOCK) {
             var connections = connections(block.defaultBlockState(), allStates);
-            var connectionIndex = connections == null
-                    ? null : neighbors.computeIfAbsent(connections, key -> neighbors.size());
-            blocks.add(block(block, connectionIndex));
+            blocks.add(block(block, connections == null ? null : indexOf.applyAsInt(connections)));
         }
         var placements = new LinkedHashMap<String, Integer>();
-        var level = PlacementLevel.create();
         var items = new ArrayList<String>();
         for (Item item : BuiltInRegistries.ITEM) {
             items.add(item instanceof BlockItem blockItem ? blockItem(blockItem, level, placements) : "{}");
@@ -117,9 +131,8 @@ public class Facts {
         System.exit(0);
     }
 
-    private static String state(
-            BlockState state, LinkedHashMap<String, Integer> shapes, LinkedHashMap<String, Integer> faces,
-            Integer supports) {
+    private static Fields state(
+            BlockState state, LinkedHashMap<String, Integer> shapes, LinkedHashMap<String, Integer> faces) {
         var world = EmptyBlockGetter.INSTANCE;
         var pos = BlockPos.ZERO;
         var boxes = new StringJoiner(",", "[", "]");
@@ -148,22 +161,29 @@ public class Facts {
                         ? null : faces.computeIfAbsent(partialFaces, key -> faces.size()))
                 .add("sturdy_faces", faces(side -> state.isFaceSturdy(world, pos, side, SupportType.FULL)))
                 .add("center_faces", faces(side -> state.isFaceSturdy(world, pos, side, SupportType.CENTER)))
-                .add("supports", supports)
-                .add("shape", shape)
-                .toString();
+                .add("shape", shape);
     }
 
-    /** A world with one block next to the origin. Everything else is air. */
+    /** A world with a block at the origin and up to two next to it. Everything else is air. */
     private static class Neighbor implements InvocationHandler {
         private static final Class<?>[] INTERFACES = {LevelReader.class, ScheduledTickAccess.class};
         private final Object world = Proxy.newProxyInstance(Facts.class.getClassLoader(), INTERFACES, this);
+        private final BlockState center;
         private Direction side = Direction.DOWN;
         private BlockState state = Blocks.AIR.defaultBlockState();
+        private Direction otherSide = Direction.DOWN;
+        private BlockState other = Blocks.AIR.defaultBlockState();
+
+        Neighbor(BlockState center) {
+            this.center = center;
+        }
 
         @Override
         public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
-            var isNeighbor = args != null && BlockPos.ZERO.relative(side).equals(args[0]);
-            var block = isNeighbor ? state : Blocks.AIR.defaultBlockState();
+            var pos = args == null ? null : args[0];
+            var block = BlockPos.ZERO.equals(pos) ? center
+                    : BlockPos.ZERO.relative(otherSide).equals(pos) && !other.isAir() ? other
+                    : BlockPos.ZERO.relative(side).equals(pos) ? state : Blocks.AIR.defaultBlockState();
             return switch (method.getName()) {
                 case "getBlockState" -> block;
                 case "getFluidState" -> block.getFluidState();
@@ -208,15 +228,8 @@ public class Facts {
      * needs none or more than one.
      */
     private static String supports(BlockState state, BlockState[] states) {
-        Predicate<Neighbor> survives = neighbor -> {
-            try {
-                return state.canSurvive((LevelReader) neighbor.world, BlockPos.ZERO);
-            } catch (ClassCastException e) {
-                // Asks for a real world.
-                return false;
-            }
-        };
-        var neighbor = new Neighbor();
+        var survives = survives(state);
+        var neighbor = new Neighbor(state);
         if (survives.test(neighbor)) {
             return null;
         }
@@ -232,13 +245,51 @@ public class Facts {
         return isFound ? sides.toString() : null;
     }
 
+    private static Predicate<Neighbor> survives(BlockState state) {
+        return neighbor -> {
+            try {
+                return state.canSurvive((LevelReader) neighbor.world, BlockPos.ZERO);
+            } catch (ClassCastException e) {
+                // Asks for a real world.
+                return false;
+            }
+        };
+    }
+
+    /** The states that a block cannot have next to it, although it has what it needs. Null if there are none. */
+    private static String conflicts(BlockState state, BlockState[] states) {
+        var survives = survives(state);
+        var neighbor = new Neighbor(state);
+        for (var side : Direction.values()) {
+            for (var support : new Block[] {Blocks.AIR, Blocks.STONE, Blocks.DIRT, Blocks.SAND}) {
+                if (!survives.test(neighbor)) {
+                    neighbor.otherSide = side;
+                    neighbor.other = support.defaultBlockState();
+                }
+            }
+        }
+        if (!survives.test(neighbor)) {
+            return null;
+        }
+        // Few sides matter, and trying all states takes long.
+        var usual = new BlockState[] {Blocks.STONE.defaultBlockState(), Blocks.LAVA.defaultBlockState()};
+        var sides = new StringJoiner(",", "[", "]");
+        var isFound = false;
+        for (var side : Direction.values()) {
+            var isUsed = side != neighbor.otherSide && !neighbor.find(side, usual, survives.negate()).equals("[]");
+            sides.add(isUsed ? neighbor.find(side, states, survives.negate()) : "[]");
+            isFound |= isUsed;
+        }
+        return isFound ? sides.toString() : null;
+    }
+
     /** The states that fences, panes and walls connect to on the six sides. Null for other blocks. */
     private static String connections(BlockState state, BlockState[] states) {
         var block = state.getBlock();
         if (!(block instanceof FenceBlock || block instanceof IronBarsBlock || block instanceof WallBlock)) {
             return null;
         }
-        var neighbor = new Neighbor();
+        var neighbor = new Neighbor(state);
         var sides = new StringJoiner(",", "[", "]");
         for (var side : Direction.values()) {
             var property = state.getProperties().stream()
@@ -257,12 +308,13 @@ public class Facts {
     /** A world in which a player places a block. */
     private static class PlacementLevel extends ServerLevel {
         /** Which blocks exist next to the new one. */
-        private enum Around { FREE_ABOVE, ALL, ONLY_BELOW, IN_WATER }
+        private enum Around { FREE_ABOVE, ALL, ONLY_BELOW, IN_WATER, ONLY_CLICKED, WITHOUT_CLICKED, NOTHING }
 
         private BlockState base;
         private Around around;
         private BlockPos target;
         private boolean isOnCeiling;
+        private boolean isWet;
 
         private PlacementLevel() {
             super(null, null, null, null, null, null, false, 0, null, false);
@@ -270,9 +322,13 @@ public class Facts {
 
         /** The constructor of a level needs a whole server, so it does not run. */
         static PlacementLevel create() throws ReflectiveOperationException {
-            return (PlacementLevel) ReflectionFactory.getReflectionFactory()
+            var level = (PlacementLevel) ReflectionFactory.getReflectionFactory()
                     .newConstructorForSerialization(PlacementLevel.class, Object.class.getDeclaredConstructor())
                     .newInstance();
+            level.base = Blocks.STONE.defaultBlockState();
+            level.around = Around.ALL;
+            level.target = BlockPos.ZERO.above();
+            return level;
         }
 
         @Override
@@ -281,8 +337,11 @@ public class Facts {
                 case FREE_ABOVE -> pos.distManhattan(target) == 1 && (isOnCeiling || !pos.equals(target.above()));
                 case ALL, IN_WATER -> pos.distManhattan(target) == 1;
                 case ONLY_BELOW -> pos.equals(target.below());
+                case WITHOUT_CLICKED -> pos.distManhattan(target) == 1 && !pos.equals(BlockPos.ZERO);
+                case ONLY_CLICKED -> pos.equals(BlockPos.ZERO);
+                case NOTHING -> false;
             };
-            var other = around == Around.IN_WATER ? Blocks.WATER : Blocks.AIR;
+            var other = around == Around.IN_WATER || isWet && pos.equals(target) ? Blocks.WATER : Blocks.AIR;
             return isBase ? base : other.defaultBlockState();
         }
 
@@ -340,20 +399,24 @@ public class Facts {
         }
     }
 
-    /** A click on a block at the origin by somebody who looks in the given direction. */
+    /**
+     * A click by somebody who looks in the given direction, on the block at the origin or on one that
+     * makes room for the new block.
+     */
     private static class Placing extends BlockPlaceContext {
         private final float yaw;
         private final float pitch;
 
-        Placing(PlacementLevel level, Direction side, float yaw, float pitch, double height) {
+        Placing(PlacementLevel level, Direction side, boolean replacesClicked, float yaw, float pitch, double height) {
+            var clicked = replacesClicked ? BlockPos.ZERO.relative(side) : BlockPos.ZERO;
             var x = 0.5 + side.getStepX() * 0.5;
             var y = side.getAxis() == Direction.Axis.Y ? 0.5 + side.getStepY() * 0.5 : height;
             var z = 0.5 + side.getStepZ() * 0.5;
             super(level, null, InteractionHand.MAIN_HAND, ItemStack.EMPTY,
-                    new BlockHitResult(new Vec3(x, y, z), side, BlockPos.ZERO, false));
+                    new BlockHitResult(new Vec3(x, y, z).add(Vec3.atLowerCornerOf(clicked)), side, clicked, false));
             this.yaw = yaw;
             this.pitch = pitch;
-            this.replaceClicked = false;
+            this.replaceClicked = replacesClicked;
         }
 
         @Override
@@ -373,6 +436,9 @@ public class Facts {
 
         @Override
         public Direction[] getNearestLookingDirections() {
+            if (replaceClicked) {
+                return nearest();
+            }
             var towardsBlock = getClickedFace().getOpposite();
             var others = Arrays.stream(nearest()).filter(direction -> direction != towardsBlock);
             return Stream.concat(Stream.of(towardsBlock), others).toArray(Direction[]::new);
@@ -410,36 +476,59 @@ public class Facts {
                 if (states.stream().allMatch(Objects::isNull)) {
                     continue;
                 }
+                level.isWet = true;
+                var needsDryPlace = placedStates(item, level).stream().allMatch(Objects::isNull);
+                level.isWet = false;
+                fields.add("needs_dry_place", needsDryPlace);
+                // Farmland becomes dirt below other blocks, but that does not depend on the click.
                 if (states.stream().allMatch(state -> state == block.defaultBlockState())
+                        || block instanceof FarmlandBlock || block instanceof PathBlock
                         || connections(block.defaultBlockState(), new BlockState[0]) != null) {
                     return fields.toString();
+                }
+                level.around = PlacementLevel.Around.NOTHING;
+                var needsSupport = item instanceof StandingAndWallBlockItem
+                        || placedStates(item, level).stream().allMatch(Objects::isNull);
+                level.around = PlacementLevel.Around.WITHOUT_CLICKED;
+                var triesAllSides = needsSupport && placedStates(item, level).stream().anyMatch(Objects::nonNull);
+                if (triesAllSides) {
+                    // The table says what the block does with a support on one side only.
+                    level.around = PlacementLevel.Around.ONLY_CLICKED;
+                    states = placedStates(item, level);
+                }
+                if (item instanceof StandingAndWallBlockItem && !(item instanceof HangingSignItem)) {
+                    // Nothing below a block holds on to it.
+                    states.subList(0, states.size() / 12).replaceAll(state -> null);
                 }
                 var other = states.stream().filter(state -> state != null && !state.is(block)).findFirst();
                 other.ifPresent(state -> fields.add("other_block", BuiltInRegistries.BLOCK.getId(state.getBlock())));
                 var table = states.stream().map(state -> state == null ? "null" : placedState(state, block)).toList();
-                return fields.add("placement", placements.computeIfAbsent(table.toString(), key -> placements.size()))
-                        .toString();
+                fields.add("placement", placements.computeIfAbsent(table.toString(), key -> placements.size()));
+                return fields.add("tries_all_sides", triesAllSides).toString();
             }
         }
         throw new IllegalStateException(item + " cannot be placed anywhere");
     }
 
     /**
-     * The states of a new block for all six sides of the clicked block, for a player who looks to
-     * the south, west, north and east, up, slightly up, slightly down and down, and who clicks on
-     * the lower and on the upper half of the side.
+     * The states of a new block next to the clicked one and instead of it, for all six sides of the
+     * clicked block, for a player who looks to the south, west, north and east, up, slightly up,
+     * slightly down and down, and who clicks on the lower and on the upper half of the side.
      */
     private static List<BlockState> placedStates(BlockItem item, PlacementLevel level) throws Exception {
         var method = BlockItem.class.getDeclaredMethod("getPlacementState", BlockPlaceContext.class);
         method.setAccessible(true);
         var states = new ArrayList<BlockState>();
-        for (var side : Direction.values()) {
-            for (float yaw : new float[] {5, 95, 185, 275}) {
-                for (float pitch : new float[] {-80, -10, 10, 80}) {
-                    for (double height : new double[] {0.25, 0.75}) {
-                        level.target = BlockPos.ZERO.relative(side);
-                        level.isOnCeiling = side == Direction.DOWN;
-                        states.add((BlockState) method.invoke(item, new Placing(level, side, yaw, pitch, height)));
+        for (var replacesClicked : new boolean[] {false, true}) {
+            for (var side : Direction.values()) {
+                level.target = BlockPos.ZERO.relative(side);
+                level.isOnCeiling = side == Direction.DOWN;
+                for (float yaw : new float[] {5, 95, 185, 275}) {
+                    for (float pitch : new float[] {-80, -10, 10, 80}) {
+                        for (double height : new double[] {0.25, 0.75}) {
+                            var click = new Placing(level, side, replacesClicked, yaw, pitch, height);
+                            states.add((BlockState) method.invoke(item, click));
+                        }
                     }
                 }
             }

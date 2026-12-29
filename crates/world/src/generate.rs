@@ -5,7 +5,7 @@
 
 use std::sync::LazyLock;
 
-use waterlemon_common::{BlockPos, ChunkPos};
+use waterlemon_common::{BlockPos, ChunkPos, Random, mix};
 use waterlemon_data::synchronized;
 use waterlemon_nbt::Compound;
 
@@ -306,7 +306,7 @@ impl Terrain {
 
     fn random(&self, layer: u64, x: i32, z: i32) -> Random {
         let position = u64::from(x.cast_unsigned()) << 32 | u64::from(z.cast_unsigned());
-        Random(mix(self.seed ^ mix(layer) ^ mix(position)))
+        Random::new(mix(self.seed ^ mix(layer) ^ mix(position)))
     }
 
     /// Returns the biomes of the columns.
@@ -484,26 +484,6 @@ fn gradient_noise(seed: u64, x: f64, z: f64) -> f64 {
         blend(corner(0, 1), corner(1, 1), tx),
         tz,
     )
-}
-
-/// The output function of SplitMix64: every bit of the input changes about half
-/// of the bits of the result.
-fn mix(value: u64) -> u64 {
-    let value = value.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    let value = (value ^ value >> 30).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    let value = (value ^ value >> 27).wrapping_mul(0x94D0_49BB_1331_11EB);
-    value ^ value >> 31
-}
-
-/// SplitMix64, a fast generator of numbers that only look random.
-pub(crate) struct Random(u64);
-
-impl Random {
-    /// A number from 0 to `limit - 1`.
-    fn below(&mut self, limit: u64) -> u64 {
-        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        ((u128::from(mix(self.0)) * u128::from(limit)) >> 64) as u64
-    }
 }
 
 #[cfg(test)]

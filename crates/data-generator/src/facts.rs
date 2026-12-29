@@ -36,12 +36,17 @@ pub struct PlacedItem {
     pub other_block: Option<u16>,
     /// `None` if it is always the default state.
     pub placement: Option<usize>,
+    #[serde(default)]
+    pub tries_all_sides: bool,
+    #[serde(default)]
+    pub needs_dry_place: bool,
 }
 
 #[derive(Deserialize, Clone, PartialEq, Eq, Hash)]
 struct State {
     is_air: bool,
     is_replaceable: bool,
+    gives_way: bool,
     suffocates: bool,
     ticks_randomly: bool,
     ocean_floor: bool,
@@ -56,6 +61,7 @@ struct State {
     sturdy_faces: u8,
     center_faces: u8,
     supports: Option<usize>,
+    conflicts: Option<usize>,
     shape: usize,
 }
 
@@ -116,19 +122,17 @@ fn find_jars(dir: &Path, jars: &mut Vec<PathBuf>) -> Result<()> {
 
 pub fn parse(path: &Path) -> Result<Facts> {
     let facts: Facts = serde_json::from_slice(&read(path)?)?;
+    let are_neighbors =
+        |index: Option<usize>| index.is_none_or(|index| index < facts.neighbors.len());
     let is_valid = |state: &State| {
         state.shape < facts.shapes.len()
             && state
                 .partial_faces
                 .is_none_or(|faces| faces < facts.faces.len())
-            && state
-                .supports
-                .is_none_or(|supports| supports < facts.neighbors.len())
+            && are_neighbors(state.supports)
+            && are_neighbors(state.conflicts)
     };
-    let has_neighbors = |block: &Block| {
-        let connections = block.connections;
-        connections.is_none_or(|connections| connections < facts.neighbors.len())
-    };
+    let has_neighbors = |block: &Block| are_neighbors(block.connections);
     let has_table = |item: &PlacedItem| {
         let placement = item.placement;
         placement.is_none_or(|placement| placement < facts.placements.len())
@@ -226,6 +230,7 @@ fn render_state(state: &State) -> String {
     let State {
         is_air,
         is_replaceable,
+        gives_way,
         suffocates,
         ticks_randomly,
         ocean_floor,
@@ -240,20 +245,23 @@ fn render_state(state: &State) -> String {
         sturdy_faces,
         center_faces,
         supports,
+        conflicts,
         shape,
     } = state;
     let supports = neighbors(*supports);
+    let conflicts = neighbors(*conflicts);
     let partial_faces = match partial_faces {
         Some(index) => format!("Some(&FACES_{index})"),
         None => "None".into(),
     };
     format!(
-        "StateFacts {{ is_air: {is_air}, is_replaceable: {is_replaceable}, suffocates: {suffocates}, \
+        "StateFacts {{ is_air: {is_air}, is_replaceable: {is_replaceable}, gives_way: {gives_way}, \
+        suffocates: {suffocates}, \
         ticks_randomly: {ticks_randomly}, ocean_floor: {ocean_floor}, motion_blocking: {motion_blocking}, \
         motion_blocking_no_leaves: {motion_blocking_no_leaves}, water: {water}, lava: {lava}, \
         light_emission: {light_emission}, light_dampening: {light_dampening}, dark_faces: {dark_faces:#x}, \
         partial_faces: {partial_faces}, sturdy_faces: {sturdy_faces:#x}, center_faces: {center_faces:#x}, \
-        supports: {supports}, collision: &SHAPE_{shape} }}"
+        supports: {supports}, conflicts: {conflicts}, collision: &SHAPE_{shape} }}"
     )
 }
 
@@ -298,6 +306,7 @@ mod tests {
         State {
             is_air: false,
             is_replaceable: true,
+            gives_way: true,
             suffocates: false,
             ticks_randomly: false,
             ocean_floor: true,
@@ -312,6 +321,7 @@ mod tests {
             sturdy_faces: 0x3f,
             center_faces: 0x3f,
             supports: (shape == 1).then_some(0),
+            conflicts: None,
             shape,
         }
     }

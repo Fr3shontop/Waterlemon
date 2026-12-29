@@ -135,8 +135,11 @@ fn item(
             let rules: Result<Vec<_>> = rules.collect();
             let speed = tool.get("default_mining_speed").map_or(Ok(1.0), number)?;
             let damage = tool.get("damage_per_block").map_or(Ok(1.0), number)?;
+            let breaks_in_creative = tool.get("can_destroy_blocks_in_creative");
+            let breaks_in_creative = breaks_in_creative.is_none_or(|value| value == true);
             format!(
-                "Some(Tool {{ speed: {:?}, damage_per_block: {damage}, rules: &[{}] }})",
+                "Some(Tool {{ speed: {:?}, damage_per_block: {damage}, \
+                breaks_in_creative: {breaks_in_creative}, rules: &[{}] }})",
                 speed as f32,
                 rules?.join(", ")
             )
@@ -151,7 +154,11 @@ fn item(
         None => 0.0,
     };
     let PlacedItem {
-        block, other_block, ..
+        block,
+        other_block,
+        tries_all_sides,
+        needs_dry_place,
+        ..
     } = placed;
     let placement = match placed.placement {
         Some(index) => format!("Some(&PLACEMENT_{index})"),
@@ -159,7 +166,8 @@ fn item(
     };
     Ok(format!(
         "ItemFacts {{ max_count: {max_count}, max_damage: {max_damage}, block: {block:?}, \
-        other_block: {other_block:?}, placement: {placement}, slot: {slot}, \
+        other_block: {other_block:?}, placement: {placement}, \
+        tries_all_sides: {tries_all_sides}, needs_dry_place: {needs_dry_place}, slot: {slot}, \
         armor: {:?}, toughness: {:?}, attack_damage: {:?}, attack_speed: {:?}, \
         damage_per_attack: {damage_per_attack}, tool: {tool} }}",
         attribute("minecraft:armor"),
@@ -453,6 +461,8 @@ mod tests {
             block: Some(1),
             other_block: Some(0),
             placement: Some(0),
+            tries_all_sides: true,
+            needs_dry_place: false,
         };
         let placed = [None, Some(2), None].map(block);
         let placed = Vec::from_iter(placed.into_iter().chain([torch]));
@@ -465,7 +475,7 @@ mod tests {
                         {"type": "minecraft:attack_damage", "amount": 1.0, "slot": "mainhand"},
                         {"type": "minecraft:armor", "amount": 9.0, "slot": "body"},
                     ],
-                    "minecraft:tool": {"rules": [
+                    "minecraft:tool": {"can_destroy_blocks_in_creative": false, "rules": [
                         {"blocks": "#mineable", "correct_for_drops": true, "speed": 2.0},
                         {"blocks": "wheat"},
                     ]},
@@ -483,7 +493,7 @@ mod tests {
             "block: None, other_block: None, placement: None",
             "block: Some(2), other_block: None, placement: None",
             "block: None, other_block: None, placement: None",
-            "block: Some(1), other_block: Some(0), placement: Some(&PLACEMENT_0)",
+            "block: Some(1), other_block: Some(0), placement: Some(&PLACEMENT_0), tries_all_sides: true",
         ]) {
             assert!(line.contains(block), "{line}");
         }
@@ -492,7 +502,8 @@ mod tests {
         assert!(lines[2].contains("armor: 0.0"));
         assert!(lines[2].contains("attack_damage: 1.0"));
         assert!(lines[2].contains(
-            "rules: &[ToolRule { blocks: &TOOL_BLOCKS_0, speed: Some(2.0), is_correct: Some(true) }, \
+            "breaks_in_creative: false, \
+            rules: &[ToolRule { blocks: &TOOL_BLOCKS_0, speed: Some(2.0), is_correct: Some(true) }, \
             ToolRule { blocks: &TOOL_BLOCKS_1, speed: None, is_correct: None }]"
         ));
         assert!(code.contains("static TOOL_BLOCKS_0: [u16; 1] = [1];"));

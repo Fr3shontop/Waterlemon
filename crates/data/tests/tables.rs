@@ -307,6 +307,7 @@ fn items_place_the_right_state() {
             turn,
             tilt,
             is_upper_half,
+            replaces_clicked: false,
         };
         let facts = item_facts(item(&format!("minecraft:{name}"))).expect("facts");
         let state = facts.placed_state(situation)?;
@@ -353,23 +354,88 @@ fn items_place_the_right_state() {
     assert_eq!(place("stick", 0, 0, level, false), None);
     assert_eq!(place("stick", 6, 0, level, false), None);
 
+    let tries_all = |name| item_facts(item(name)).expect("facts").tries_all_sides;
+    assert!(tries_all("minecraft:torch") && tries_all("minecraft:lever"));
+    assert!(!tries_all("minecraft:amethyst_cluster") && !tries_all("minecraft:oak_log"));
+
     let sounds = |name| block_facts(block(name)).expect("facts").open_sounds;
     assert!(sounds("minecraft:oak_door").is_some());
     assert!(sounds("minecraft:iron_door").is_none());
     assert!(sounds("minecraft:stone").is_none());
 }
 
+#[test]
+fn seagrass_needs_ground_like_other_plants() {
+    let block_state = |name: &str| BLOCKS[usize::from(block(name))].default_state;
+    for name in ["minecraft:seagrass", "minecraft:tall_seagrass"] {
+        let facts = state_facts(block_state(name)).expect("facts");
+        let supports = facts.supports.expect("supports");
+        assert!(
+            supports.contains(0, block_state("minecraft:sand")),
+            "{name}"
+        );
+        assert!(!supports.contains(0, block_state("minecraft:magma_block")));
+        assert!(!supports.contains(0, 0));
+    }
+}
+
+#[test]
+fn trapdoors_turn_to_the_player_when_they_replace_grass() {
+    let facts = item_facts(item("minecraft:oak_trapdoor")).expect("facts");
+    let place = |replaces_clicked| {
+        let state = facts.placed_state(Situation {
+            side: 2,
+            turn: 1,
+            tilt: Tilt::SlightlyDown,
+            is_upper_half: false,
+            replaces_clicked,
+        });
+        state.expect("a state") - BLOCKS[usize::from(block("minecraft:oak_trapdoor"))].first_state
+    };
+    // facing, half, open, powered, waterlogged: north and bottom, east and top
+    assert_eq!((place(false), place(true)), (15, 48 + 7));
+}
+
+#[test]
+fn some_blocks_cannot_be_next_to_others() {
+    let state = |name: &str| BLOCKS[usize::from(block(name))].default_state;
+    let conflicts = |name: &str| state_facts(state(name)).expect("facts").conflicts;
+    let cactus = conflicts("minecraft:cactus").expect("conflicts");
+    let (stone, lava) = (state("minecraft:stone"), state("minecraft:lava"));
+    for side in 2..6 {
+        assert!(cactus.contains(side, stone) && cactus.contains(side, lava));
+        assert!(!cactus.contains(side, 0) && !cactus.contains(side, state("minecraft:torch")));
+    }
+    assert!(!cactus.contains(1, stone));
+    let farmland = conflicts("minecraft:farmland").expect("conflicts");
+    assert!(farmland.contains(1, stone) && !farmland.contains(1, state("minecraft:wheat")));
+    assert!(!farmland.contains(0, stone) && !farmland.contains(2, stone));
+    assert!(conflicts("minecraft:stone").is_none() && conflicts("minecraft:torch").is_none());
+}
+
+#[test]
+fn some_blocks_need_a_dry_place_and_some_give_way() {
+    let is_dry = |name: &str| item_facts(item(name)).expect("facts").needs_dry_place;
+    assert!(is_dry("minecraft:bamboo") && is_dry("minecraft:lily_pad"));
+    assert!(!is_dry("minecraft:stone") && !is_dry("minecraft:seagrass"));
+    let gives_way = |id: u16| state_facts(id).expect("facts").gives_way;
+    let snow = &BLOCKS[usize::from(block("minecraft:snow"))];
+    assert!(gives_way(snow.first_state) && !gives_way(snow.first_state + 1));
+    assert!(gives_way(0) && !gives_way(1));
+}
+
 /// Every item places a state of its own blocks in all situations.
 #[test]
 fn placed_states_belong_to_the_item() {
     for facts in &ITEM_FACTS {
-        for index in 0..192_usize {
+        for index in 0..384_usize {
             let tilts = [Tilt::Up, Tilt::SlightlyUp, Tilt::SlightlyDown, Tilt::Down];
             let state = facts.placed_state(Situation {
-                side: index / 32,
+                side: index / 32 % 6,
                 turn: index / 8 % 4,
                 tilt: tilts[index / 2 % 4],
                 is_upper_half: index % 2 == 1,
+                replaces_clicked: index >= 192,
             });
             if let Some(state) = state {
                 let block = block_of(state);

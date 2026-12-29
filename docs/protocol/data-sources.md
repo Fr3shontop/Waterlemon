@@ -35,8 +35,8 @@ The metadata address comes from the [version manifest](https://piston-meta.mojan
 | Registries that a server sends to clients | the list `RegistryDataLoader.SYNCHRONIZED_REGISTRIES` in `server-26.3.jar`; the entries are the files in `data/minecraft/<registry>`, sorted by name |
 | Blocks and block states | `reports/blocks.json` |
 | Tags | `data/minecraft/tags/<registry>` in the output of the generator |
-| Shapes, light and hardness of blocks, what they need next to them and what fences connect to | the official classes, asked by our `Facts.java` |
-| Which block state an item places | the same program: it places every item in 192 situations, for all sides of the clicked block and all directions in which a player can look |
+| Shapes, light and hardness of blocks, what they need or cannot have next to them and what fences connect to | the official classes, asked by our `Facts.java` |
+| Which block state an item places | the same program: it places every item in 384 situations, next to the clicked block and instead of it, for all sides of that block and all directions in which a player can look |
 | Drops of blocks | `data/minecraft/loot_table/blocks/` in the output of the generator |
 | List of data component types | `reports/registries.json`, registry `minecraft:data_component_type` |
 | Default item components, e.g. the stack size, tools and armor | `reports/minecraft/components/item/` |

@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use waterlemon_common::Direction;
 use waterlemon_data::{BLOCKS, Block, BlockFacts, STATE_COUNT, StateFacts};
 
 /// A block with its property values, identified by the numeric ID of 26.3.
@@ -71,6 +72,11 @@ impl BlockState {
     pub fn block_facts(self) -> &'static BlockFacts {
         // The table has an entry for every block.
         waterlemon_data::block_facts(self.block_id()).unwrap_or_else(|| Self::AIR.block_facts())
+    }
+
+    /// Whether this side holds any other block.
+    pub fn has_sturdy_face(self, side: Direction) -> bool {
+        self.facts().sturdy_faces & (1 << side as u8) != 0
     }
 
     pub fn is_default(self) -> bool {

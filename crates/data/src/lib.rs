@@ -65,6 +65,17 @@ pub struct Tag {
     pub entries: &'static [u16],
 }
 
+/// Returns the numeric IDs in a tag, e.g. in `minecraft:walls` of the registry
+/// `minecraft:block`. There are none if the tag does not exist.
+pub fn tag(registry: &str, name: &str) -> &'static [u16] {
+    let tags = TAGS.iter().find(|tags| tags.registry == registry);
+    let tag = tags.and_then(|tags| {
+        let index = tags.tags.binary_search_by(|tag| tag.name.cmp(name));
+        tags.tags.get(index.ok()?)
+    });
+    tag.map_or(&[], |tag| tag.entries)
+}
+
 /// A block and the numeric IDs of its states.
 ///
 /// Every combination of property values is a state. `first_state` has the first
@@ -93,8 +104,10 @@ pub struct Property {
 #[derive(Debug, PartialEq)]
 pub struct StateFacts {
     pub is_air: bool,
-    /// Another block can be placed here without breaking this one.
+    /// Falling blocks go through it.
     pub is_replaceable: bool,
+    /// Disappears when somebody places another block here.
+    pub gives_way: bool,
     /// Hurts creatures whose eyes are inside.
     pub suffocates: bool,
     /// Changes by itself from time to time, e.g. because it grows.
@@ -126,6 +139,8 @@ pub struct StateFacts {
     /// The states of which at least one has to be next to the block. Otherwise it
     /// breaks. `None` if it needs none, or more than this can describe.
     pub supports: Option<&'static Neighbors>,
+    /// The states that break the block when one of them is next to it.
+    pub conflicts: Option<&'static Neighbors>,
     /// The parts of the block that stop entities.
     pub collision: &'static [Aabb],
 }
@@ -222,6 +237,10 @@ pub struct ItemFacts {
     pub other_block: Option<u16>,
     /// `None` if it always places the default state.
     pub placement: Option<&'static Placement>,
+    /// Holds on to another block next to it if the clicked one is not suitable.
+    pub tries_all_sides: bool,
+    /// Cannot be placed in water.
+    pub needs_dry_place: bool,
     /// Where a player can wear it.
     pub slot: Option<EquipmentSlot>,
     pub armor: f32,
@@ -249,6 +268,8 @@ pub struct Tool {
     /// For all blocks without a rule.
     pub speed: f32,
     pub damage_per_block: u16,
+    /// Swords break nothing in creative mode.
+    pub breaks_in_creative: bool,
     /// The first one with a value counts.
     pub rules: &'static [ToolRule],
 }
@@ -265,7 +286,7 @@ pub struct ToolRule {
 /// The states of a placed block in all situations: positions in the states of
 /// the block, negative ones starting at -1 in those of the other block.
 #[derive(Debug, PartialEq)]
-pub struct Placement(pub [i16; 192]);
+pub struct Placement(pub [i16; 384]);
 
 /// A situation in which an item places nothing.
 pub(crate) const NOWHERE: i16 = i16::MIN;
@@ -281,6 +302,8 @@ pub struct Situation {
     pub tilt: Tilt,
     /// The player clicks on the upper half of the block.
     pub is_upper_half: bool,
+    /// The clicked block makes room for the new one.
+    pub replaces_clicked: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -305,7 +328,9 @@ impl ItemFacts {
             turn,
             tilt,
             is_upper_half,
+            replaces_clicked,
         } = situation;
+        let side = side + if replaces_clicked { 6 } else { 0 };
         let index = ((side * 4 + turn) * 4 + tilt as usize) * 2 + usize::from(is_upper_half);
         let position = *states.get(index)?;
         if position == NOWHERE {

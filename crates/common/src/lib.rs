@@ -1,9 +1,13 @@
 //! Types shared by the Waterlemon crates.
 
+mod random;
+
 use std::ops::{Add, Mul, Sub};
 
 use serde::Deserialize;
 use uuid::Uuid;
+
+pub use random::{Random, mix};
 
 /// A Minecraft: Java Edition version.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -216,6 +220,17 @@ impl Direction {
             .find(|direction| direction.name() == name)
     }
 
+    /// The yaw of somebody who looks in this horizontal direction. It is 0 for
+    /// up and down.
+    pub fn yaw(self) -> f32 {
+        match self {
+            Self::West => 90.0,
+            Self::North => 180.0,
+            Self::East => 270.0,
+            _ => 0.0,
+        }
+    }
+
     /// The horizontal direction in which somebody looks.
     pub fn from_yaw(yaw: f32) -> Self {
         // A value that is not a number becomes 0.
@@ -277,6 +292,9 @@ mod tests {
             (630.0, Direction::East),
         ] {
             assert_eq!(Direction::from_yaw(yaw), direction, "{yaw}");
+        }
+        for direction in Direction::HORIZONTAL {
+            assert_eq!(Direction::from_yaw(direction.yaw()), direction);
         }
     }
 
