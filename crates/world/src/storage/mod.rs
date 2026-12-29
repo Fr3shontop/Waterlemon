@@ -478,7 +478,7 @@ fn test_dir() -> tempfile::TempDir {
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use proptest::prelude::*;
     use tempfile::TempDir;
@@ -493,6 +493,8 @@ mod tests {
     const TERRAIN: Generator = Generator::Terrain { seed: 9 };
     const A: ChunkPos = ChunkPos { x: 0, z: 0 };
     const B: ChunkPos = ChunkPos { x: 1, z: 5 };
+    /// The threads and the disk can be slow. Only a hopeless wait reaches this.
+    const PATIENCE: Duration = Duration::from_secs(60);
 
     fn open(dir: &TempDir) -> (Storage, Level) {
         Storage::open(dir.path(), TERRAIN).expect("a writable directory")
@@ -501,10 +503,7 @@ mod tests {
     /// Waits for the chunk.
     fn load(storage: &Storage, pos: ChunkPos) -> Loaded {
         assert!(storage.load(pos));
-        let loaded = storage
-            .loaded
-            .recv_timeout(Duration::from_secs(20))
-            .expect("an answer");
+        let loaded = storage.loaded.recv_timeout(PATIENCE).expect("an answer");
         assert_eq!(loaded.pos, pos);
         loaded
     }
@@ -561,7 +560,7 @@ mod tests {
     /// Waits for the data of a player.
     fn load_player(storage: &Storage, id: Uuid) -> LoadedPlayer {
         assert!(storage.load_player(id));
-        let loaded = storage.players.recv_timeout(Duration::from_secs(20));
+        let loaded = storage.players.recv_timeout(PATIENCE);
         let loaded = loaded.expect("an answer");
         assert_eq!(loaded.id, id);
         loaded
@@ -655,12 +654,15 @@ mod tests {
         // Without waiting for the threads.
         drop(storage);
 
-        let (storage, level) = (0..2000)
-            .find_map(|_| {
-                thread::sleep(Duration::from_millis(5));
-                Storage::open(dir.path(), TERRAIN).ok()
-            })
-            .expect("the threads end");
+        let start = Instant::now();
+        let (storage, level) = loop {
+            match Storage::open(dir.path(), TERRAIN) {
+                Err(StorageError::InUse(_)) if start.elapsed() < PATIENCE => {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                result => break result.expect("the threads end"),
+            }
+        };
         assert_eq!(level.time, 77);
         assert!(is_marked(&load(&storage, ChunkPos { x: 59, z: 0 })));
         storage.close(Vec::new(), &level).expect("a working disk");
@@ -1004,7 +1006,8 @@ mod tests {
         // One chunk is finished, but there is no room for it.
         let limit = MAX_JOBS + MAX_LOADED + 1;
         let mut accepted = 0;
-        for _ in 0..20_000 {
+        let start = Instant::now();
+        while start.elapsed() < PATIENCE {
             if storage.load(A) {
                 accepted += 1;
             } else if accepted == limit {

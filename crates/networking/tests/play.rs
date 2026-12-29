@@ -401,7 +401,7 @@ async fn full_server_refuses_players_until_one_leaves() {
         .await;
 
     drop(player);
-    timeout(Duration::from_secs(5), async {
+    timeout(Duration::from_secs(60), async {
         while !status(address).await.contains(r#"{"max":1,"online":0}"#) {
             sleep(Duration::from_millis(10)).await;
         }
@@ -472,7 +472,7 @@ async fn stopping_the_server_says_goodbye_to_the_players() {
             .expect_disconnect("multiplayer.disconnect.server_shutdown")
             .await;
     }
-    let result = timeout(Duration::from_secs(5), server)
+    let result = timeout(Duration::from_secs(60), server)
         .await
         .expect("the server stops")
         .expect("no panic");

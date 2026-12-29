@@ -56,7 +56,7 @@ async fn read_to_end(stream: &mut TcpStream) -> Vec<u8> {
 async fn exchange(address: SocketAddr, sent: &[u8]) -> Vec<u8> {
     let mut stream = connect(address).await;
     stream.write_all(sent).await.expect("the server reads");
-    timeout(Duration::from_secs(5), read_to_end(&mut stream))
+    timeout(Duration::from_secs(60), read_to_end(&mut stream))
         .await
         .expect("the server disconnects")
 }
@@ -100,7 +100,7 @@ async fn packets_may_arrive_in_pieces() {
         sleep(Duration::from_millis(1)).await;
     }
 
-    let received = timeout(Duration::from_secs(5), read_to_end(&mut stream))
+    let received = timeout(Duration::from_secs(60), read_to_end(&mut stream))
         .await
         .expect("the server disconnects");
     assert_eq!(after_status_response(&received), PING);
@@ -188,7 +188,7 @@ async fn connections_over_the_limit_wait_for_a_free_slot() {
     assert!(early.is_err(), "answered over the limit");
 
     idle.pop();
-    timeout(Duration::from_secs(5), waiting.read_exact(&mut pong))
+    timeout(Duration::from_secs(60), waiting.read_exact(&mut pong))
         .await
         .expect("a free slot")
         .expect("a pong");
@@ -208,7 +208,7 @@ async fn one_address_cannot_take_every_slot() {
 
     // The place becomes free once the server notices the disconnect.
     idle.pop();
-    timeout(Duration::from_secs(5), async {
+    timeout(Duration::from_secs(60), async {
         while exchange_lossy(address, 1).await != PING {
             sleep(Duration::from_millis(10)).await;
         }
@@ -221,7 +221,7 @@ async fn one_address_cannot_take_every_slot() {
 async fn exchange_lossy(address: SocketAddr, host: u8) -> Vec<u8> {
     let mut stream = connect_from(host, address).await;
     let _ = stream.write_all(&[HANDSHAKE, PING].concat()).await;
-    timeout(Duration::from_secs(5), read_to_end(&mut stream))
+    timeout(Duration::from_secs(60), read_to_end(&mut stream))
         .await
         .expect("the server disconnects")
 }

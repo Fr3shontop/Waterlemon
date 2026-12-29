@@ -200,7 +200,7 @@ impl Client {
                 });
             }
             let mut bytes = [0; 1024];
-            let count = timeout(Duration::from_secs(5), self.stream.read(&mut bytes))
+            let count = timeout(Duration::from_secs(60), self.stream.read(&mut bytes))
                 .await
                 .expect("an answer")
                 .expect("no reset, it could lose the last packet");

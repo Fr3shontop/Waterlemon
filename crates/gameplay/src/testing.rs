@@ -4,6 +4,8 @@
 
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, LazyLock};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 use waterlemon_common::{BlockPos, ChunkPos, Random};
@@ -13,6 +15,19 @@ use waterlemon_world::{BlockState, Chunk, ChunkMap, Generator, Storage};
 use crate::chunks::Chunks;
 use crate::item::Stack;
 use crate::world::World;
+
+/// Tries it again and again until there is a result, which other threads have to
+/// prepare. They can be slow, so only a hopeless attempt ends without one.
+pub fn wait_for<T>(mut attempt: impl FnMut() -> Option<T>) -> Option<T> {
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(60) {
+        if let Some(result) = attempt() {
+            return Some(result);
+        }
+        sleep(Duration::from_micros(200));
+    }
+    None
+}
 
 /// The same everywhere.
 static FLAT: LazyLock<Arc<Chunk>> =

@@ -2,8 +2,6 @@
 
 use std::cell::RefCell;
 use std::path::Path;
-use std::thread::sleep;
-use std::time::Duration;
 
 use proptest::prelude::*;
 use proptest::test_runner::TestRunner;
@@ -18,7 +16,7 @@ use waterlemon_world::BlockState;
 use super::*;
 use crate::MAX_WAITING_TICKS;
 use crate::entities::{Entity, Kind};
-use crate::testing::{stack, state};
+use crate::testing::{stack, state, wait_for};
 
 mod chat;
 mod combat;
@@ -55,15 +53,11 @@ struct Client {
 impl World {
     fn open(dir: &Path) -> Self {
         // The storage of a dropped game ends with its last request.
-        let (storage, level) = (0..2000)
-            .find_map(|_| match Storage::open(dir, Generator::Flat) {
-                Err(StorageError::InUse(_)) => {
-                    sleep(Duration::from_millis(5));
-                    None
-                }
-                result => Some(result.expect("a valid world")),
-            })
-            .expect("a free world");
+        let world = wait_for(|| match Storage::open(dir, Generator::Flat) {
+            Err(StorageError::InUse(_)) => None,
+            result => Some(result.expect("a valid world")),
+        });
+        let (storage, level) = world.expect("a free world");
         let settings = Settings {
             view_distance: VIEW_DISTANCE,
             max_players: 20,
@@ -106,16 +100,15 @@ impl World {
 
     /// Runs ticks until the client got what it waits for.
     fn run(&mut self, client: &mut Client, is_done: impl Fn(&Client) -> bool) {
-        for _ in 0..20_000 {
+        let result = wait_for(|| {
             if is_done(client) {
-                return;
+                return Some(());
             }
             self.game.tick();
             client.receive();
-            // Lets the threads of the storage work.
-            sleep(Duration::from_micros(200));
-        }
-        panic!("the client did not get what it waited for");
+            None
+        });
+        result.expect("what the client waits for");
     }
 
     /// Lets a player join and waits for all chunks.

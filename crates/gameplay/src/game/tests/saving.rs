@@ -52,10 +52,7 @@ fn read<T>(
 ) -> T {
     let (storage, level) = Storage::open(dir.path(), Generator::Flat).expect("a world");
     assert!(ask(&storage));
-    let answer = (0..2000).find_map(|_| {
-        sleep(Duration::from_millis(5));
-        get(&storage)
-    });
+    let answer = wait_for(|| get(&storage));
     storage.close(Vec::new(), &level).expect("a working disk");
     answer.expect("an answer")
 }

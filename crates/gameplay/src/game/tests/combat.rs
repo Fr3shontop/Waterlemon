@@ -235,6 +235,21 @@ fn hits_need_time_to_be_strong() {
 }
 
 #[test]
+fn hits_cost_strength_even_if_the_client_does_not_swing() {
+    let (mut world, _dir, [attacker, _victim]) = duel();
+    world.hold(1, "diamond_axe", 1);
+    world.ticks(25);
+    attacker.send(Serverbound::Attack { entity: 2 });
+    world.ticks(11);
+    world.assert_points(2, 11.0);
+    // An axe needs 20 ticks.
+    attacker.send(Serverbound::Attack { entity: 2 });
+    world.game.tick();
+    let strength: f32 = 11.5 / 20.0;
+    world.assert_points(2, 11.0 - 9.0 * (0.2 + 0.8 * strength * strength));
+}
+
+#[test]
 fn another_weapon_needs_time_first() {
     let (mut world, _dir, [attacker, _victim]) = duel();
     world.hold(1, "diamond_sword", 1);
@@ -285,6 +300,21 @@ fn hits_in_a_fall_are_critical() {
         assert!(client.find(&critical).is_some());
     }
     assert_eq!(attacker.sounds(), ["hurt", "attack.crit"]);
+
+    // Sprinting players push instead.
+    let (mut world, _dir, [mut attacker, _victim]) = duel();
+    attacker.send(Serverbound::Sprint(true));
+    for height in [1.2, 0.8] {
+        attacker.send(Serverbound::Move(Movement {
+            position: Some(START + Vec3::new(0.0, height, 0.0)),
+            rotation: None,
+        }));
+    }
+    attacker.hit(2);
+    world.game.tick();
+    world.assert_points(2, 19.0);
+    attacker.receive();
+    assert!(attacker.find(&critical).is_none());
 }
 
 #[test]
@@ -334,6 +364,20 @@ fn armor_protects_and_wears_out() {
     victim.receive();
     let broken = Clientbound::ItemBroken { entity: 2, slot: 4 };
     assert!(victim.find(&broken).is_some());
+}
+
+#[test]
+fn armor_does_not_help_in_a_fall() {
+    let (mut world, _dir) = World::new();
+    let client = world.enter(1);
+    let chestplate = Some(stack("diamond_chestplate", 1));
+    assert!(world.player(1).inventory.set(6, chestplate.clone()));
+    client.fall(0.5, 10.0, GROUND);
+    world.game.tick();
+    world.assert_points(1, 13.0);
+    // It does not wear out either.
+    let worn = world.player(1).inventory.equipment_mut(4);
+    assert_eq!(*worn.expect("a slot"), chestplate);
 }
 
 #[test]
@@ -495,20 +539,19 @@ fn spawn_point_is_loaded_for_the_dead_only_while_they_wait() {
     world.game.follow(1);
     let spawn = ChunkPos { x: 0, z: 0 };
     let is_loaded = |world: &World| world.game.world.chunks.map.get(spawn).is_some();
-    for _ in 0..2000 {
+    let unloaded = wait_for(|| {
         world.game.tick();
-        std::thread::yield_now();
-    }
-    assert!(!is_loaded(&world));
+        (!is_loaded(&world)).then_some(())
+    });
+    unloaded.expect("nobody needs the chunk");
     world.player(1).health.lose(20.0);
     client.send(Serverbound::Respawn);
-    for _ in 0..500 {
+    let alive = wait_for(|| {
         world.game.tick();
-        if !world.player(1).health.is_dead() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
+        (!world.player(1).health.is_dead()).then_some(())
+    });
+    alive.expect("a new life");
+    assert!(is_loaded(&world));
     assert_eq!(world.player(1).position.position(), START);
 }
 

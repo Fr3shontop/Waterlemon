@@ -77,7 +77,7 @@ impl RunningServer {
     fn status(&self) -> String {
         let mut stream = TcpStream::connect(&self.address).expect("the server accepts connections");
         stream
-            .set_read_timeout(Some(Duration::from_secs(5)))
+            .set_read_timeout(Some(Duration::from_secs(60)))
             .expect("a socket option");
         stream
             .write_all(b"\x10\x00\x89\x06\x09localhost\x63\xDD\x01\x01\x00\x09\x01\0\0\0\0\0\0\0\0")

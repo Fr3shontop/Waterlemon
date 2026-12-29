@@ -225,6 +225,7 @@ mod tests {
     use waterlemon_world::Generator;
 
     use super::*;
+    use crate::testing::wait_for;
 
     /// Many chunks at once must not make a tick slow.
     #[test]
@@ -240,16 +241,15 @@ mod tests {
         }
         // Most of them are ready before the first tick.
         sleep(Duration::from_millis(800));
-        for ticks in 1..20_000 {
+        let mut ticks = 0;
+        let loaded = wait_for(|| {
             chunks.take_loaded();
+            ticks += 1;
             let count = chunks.map.positions().count();
             assert!(count <= ticks * MAX_NEW_CHUNKS);
-            if count == row.len() {
-                return;
-            }
-            sleep(Duration::from_millis(1));
-        }
-        panic!("the chunks were not loaded");
+            (count == row.len()).then_some(())
+        });
+        loaded.expect("all chunks");
     }
 
     #[test]
@@ -279,24 +279,18 @@ mod tests {
             let data = chunks.player(id).expect("an answer").expect("usable");
             assert_eq!(data, Some(player(health)));
         }
-        for _ in 0..20_000 {
+        let saved = wait_for(|| {
             chunks.take_loaded();
-            if chunks.unsaved_players.is_empty() {
-                break;
-            }
-            sleep(Duration::from_millis(1));
-        }
-        assert!(chunks.unsaved_players.is_empty());
+            chunks.unsaved_players.is_empty().then_some(())
+        });
+        saved.expect("room for the player");
         chunks
             .close(Vec::new(), Vec::new(), &level)
             .expect("a working disk");
 
         let (storage, level) = Storage::open(dir.path(), Generator::Flat).expect("a world");
         let mut chunks = Chunks::new(storage);
-        let data = (0..2000).find_map(|_| {
-            sleep(Duration::from_millis(5));
-            chunks.player(id)
-        });
+        let data = wait_for(|| chunks.player(id));
         let data = data.expect("an answer").expect("usable data");
         assert_eq!(data, Some(player(2)));
         chunks
