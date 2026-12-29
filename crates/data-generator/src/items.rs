@@ -92,6 +92,9 @@ fn item(
         Some(value) => value.as_u64().ok_or("not a number"),
         None => Ok(default),
     };
+    let name = components.get("minecraft:item_name").ok_or("no name")?;
+    let name = field(name, "translate")?;
+    let is_named_like_block = text(name)?.starts_with("block.");
     let max_count = integer("minecraft:max_stack_size", 1)?;
     let max_damage = integer("minecraft:max_damage", 0)?;
 
@@ -165,8 +168,8 @@ fn item(
         None => "None".into(),
     };
     Ok(format!(
-        "ItemFacts {{ max_count: {max_count}, max_damage: {max_damage}, block: {block:?}, \
-        other_block: {other_block:?}, placement: {placement}, \
+        "ItemFacts {{ is_named_like_block: {is_named_like_block}, max_count: {max_count}, \
+        max_damage: {max_damage}, block: {block:?}, other_block: {other_block:?}, placement: {placement}, \
         tries_all_sides: {tries_all_sides}, needs_dry_place: {needs_dry_place}, slot: {slot}, \
         armor: {:?}, toughness: {:?}, attack_damage: {:?}, attack_speed: {:?}, \
         damage_per_attack: {damage_per_attack}, tool: {tool} }}",
@@ -470,6 +473,7 @@ mod tests {
         let code = render(&items, &names, &placed, &placements, |name| {
             Ok(match name {
                 "pickaxe" => json!({"components": {
+                    "minecraft:item_name": {"translate": "item.minecraft.pickaxe"},
                     "minecraft:max_damage": 59,
                     "minecraft:attribute_modifiers": [
                         {"type": "minecraft:attack_damage", "amount": 1.0, "slot": "mainhand"},
@@ -480,7 +484,10 @@ mod tests {
                         {"blocks": "wheat"},
                     ]},
                 }}),
-                _ => json!({"components": {"minecraft:max_stack_size": 64}}),
+                _ => json!({"components": {
+                    "minecraft:item_name": {"translate": format!("block.minecraft.{name}")},
+                    "minecraft:max_stack_size": 64,
+                }}),
             })
         })
         .expect("valid");
@@ -498,7 +505,8 @@ mod tests {
             assert!(line.contains(block), "{line}");
         }
         assert!(code.contains("PLACEMENT_0: Placement = Placement([\n    -1, NO, 0,\n]);"));
-        assert!(lines[2].contains("max_count: 1, max_damage: 59"));
+        assert!(lines[1].contains("is_named_like_block: true, max_count: 64"));
+        assert!(lines[2].contains("is_named_like_block: false, max_count: 1, max_damage: 59"));
         assert!(lines[2].contains("armor: 0.0"));
         assert!(lines[2].contains("attack_damage: 1.0"));
         assert!(lines[2].contains(

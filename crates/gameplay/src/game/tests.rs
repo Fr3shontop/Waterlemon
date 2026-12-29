@@ -1,7 +1,9 @@
 #![allow(clippy::expect_used)]
 
 use std::cell::RefCell;
+use std::io;
 use std::path::Path;
+use std::sync::Once;
 
 use proptest::prelude::*;
 use proptest::test_runner::TestRunner;
@@ -14,12 +16,13 @@ use waterlemon_protocol::play::{DigAction, GameMode, Movement, UseOn};
 use waterlemon_world::BlockState;
 
 use super::*;
-use crate::MAX_WAITING_TICKS;
 use crate::entities::{Entity, Kind};
 use crate::testing::{stack, state, wait_for};
+use crate::{MAX_WAITING_COMMANDS, MAX_WAITING_TICKS};
 
 mod chat;
 mod combat;
+mod commands;
 mod digging;
 mod items;
 mod placing;
@@ -39,6 +42,31 @@ const HERE: ChunkPos = ChunkPos { x: 0, z: 0 };
 struct World {
     game: Game,
     link: Sender<NewPlayer>,
+    console: Sender<String>,
+}
+
+thread_local! {
+    /// What the game has logged during this test
+    static LOG: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+struct Log;
+
+impl io::Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        LOG.with_borrow_mut(|log| log.extend_from_slice(bytes));
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Returns what was logged since the last time.
+fn take_log() -> String {
+    let log = LOG.take();
+    String::from_utf8(log).expect("valid UTF-8")
 }
 
 struct Client {
@@ -52,6 +80,16 @@ struct Client {
 
 impl World {
     fn open(dir: &Path) -> Self {
+        Self::with_roles(dir, "")
+    }
+
+    /// Changes the default roles by the configuration in `roles`.
+    fn with_roles(dir: &Path, roles: &str) -> Self {
+        static START_LOG: Once = Once::new();
+        START_LOG.call_once(|| {
+            let log = tracing_subscriber::fmt().with_writer(|| Log);
+            log.with_ansi(false).without_time().init();
+        });
         // The storage of a dropped game ends with its last request.
         let world = wait_for(|| match Storage::open(dir, Generator::Flat) {
             Err(StorageError::InUse(_)) => None,
@@ -64,10 +102,15 @@ impl World {
             online_mode: false,
             game_mode: GameMode::Survival,
         };
+        let roles = toml::from_str(roles).expect("valid roles");
+        let permissions = Permissions::load(dir.join("players.toml"), roles);
+        let permissions = permissions.expect("a valid file");
         let (link, joins) = channel(8);
+        let (console, commands) = channel(MAX_WAITING_COMMANDS);
         Self {
-            game: Game::new(storage, level, settings, joins),
+            game: Game::new(storage, level, settings, permissions, joins, commands),
             link,
+            console,
         }
     }
 
@@ -78,12 +121,16 @@ impl World {
 
     /// Asks to join. The player enters in one of the next ticks.
     fn knock(&self, number: u128) -> Client {
+        self.knock_as(number, &format!("Player_{number}"))
+    }
+
+    fn knock_as(&self, id: u128, name: &str) -> Client {
         let (packets, received) = channel(MAX_WAITING_PACKETS);
         let (sender, outgoing) = channel(MAX_WAITING_TICKS);
         let player = NewPlayer {
             profile: GameProfile {
-                id: Uuid::from_u128(number),
-                name: format!("Player_{number}"),
+                id: Uuid::from_u128(id),
+                name: name.into(),
                 properties: Vec::new(),
             },
             packets: received,
@@ -164,6 +211,7 @@ impl World {
         let kind = Kind::Item {
             stack: stack(name, count),
             pickup_delay: 0,
+            owner: None,
         };
         let world = &mut self.game.world;
         let item = Entity::new(kind, position, motion, &mut world.random);
@@ -234,17 +282,16 @@ impl Client {
 
     /// Confirms the first teleport.
     fn stand(&self) {
-        let position = Vec3 {
-            x: 0.5,
-            y: -60.0,
-            z: 0.5,
-        };
+        self.accept_teleport(1, Vec3::new(0.5, -60.0, 0.5));
+    }
+
+    fn accept_teleport(&self, id: i32, position: Vec3) {
         let rotation = Rotation {
             yaw: 0.0,
             pitch: 0.0,
         };
         self.send(Serverbound::AcceptTeleport {
-            id: 1,
+            id,
             movement: Movement {
                 position: Some(position),
                 rotation: Some(rotation),
@@ -252,11 +299,17 @@ impl Client {
         });
     }
 
-    fn reason_to_leave(&self) -> Option<&'static str> {
+    /// Why the game has ended the session.
+    fn farewell(&self) -> Option<&Text> {
         match self.received.last() {
             Some(Outgoing::Disconnect(reason)) => Some(reason),
             _ => None,
         }
+    }
+
+    /// Whether the game has ended the session for this reason.
+    fn had_to_leave(&self, key: &'static str) -> bool {
+        self.farewell() == Some(&Text::translate(key, []))
     }
 }
 
@@ -626,7 +679,7 @@ fn newer_session_replaces_the_older_one() {
     let mut older = world.join(1);
     let _newer = world.join(1);
     older.receive();
-    assert_eq!(older.reason_to_leave(), Some(DUPLICATE_LOGIN));
+    assert!(older.had_to_leave(DUPLICATE_LOGIN));
     assert_eq!(world.game.players.len(), 1);
 }
 
@@ -637,7 +690,7 @@ fn positions_that_are_not_numbers_end_the_session() {
     client.walk_to(f64::NAN, 0.0);
     world.game.tick();
     client.receive();
-    assert_eq!(client.reason_to_leave(), Some(INVALID_MOVEMENT));
+    assert!(client.had_to_leave(INVALID_MOVEMENT));
     assert!(world.game.players.is_empty());
 }
 
@@ -655,11 +708,10 @@ fn players_cannot_float_in_the_air() {
             }));
             world.game.tick();
             client.receive();
-            client.reason_to_leave().is_none()
+            client.farewell().is_none()
         });
         assert_eq!(ticks.count(), if stays { 90 } else { 80 });
-        let reason = client.reason_to_leave();
-        assert_eq!(reason, (!stays).then_some(FLYING));
+        assert_eq!(client.had_to_leave(FLYING), !stays);
         assert_eq!(world.game.players.len(), usize::from(stays));
     }
 }
@@ -720,7 +772,7 @@ fn session_ends_if_no_place_can_be_loaded() {
 
     let mut client = world.knock(1);
     world.run(&mut client, |client| !client.received.is_empty());
-    assert_eq!(client.reason_to_leave(), Some(NO_PLACE));
+    assert!(client.had_to_leave(NO_PLACE));
     assert!(world.game.players.is_empty());
 }
 
@@ -816,5 +868,5 @@ fn no_packet_can_stop_the_game() {
     witness.walk_to(3.5, 0.5);
     let count = witness.received.len();
     world.run(&mut witness, |client| client.received.len() > count);
-    assert_eq!(witness.reason_to_leave(), None);
+    assert_eq!(witness.farewell(), None);
 }

@@ -163,7 +163,7 @@ fn another_session_continues_the_one_before() {
     let before = change(&mut world, 1);
     let _newer = world.arrive(1);
     older.receive();
-    assert_eq!(older.reason_to_leave(), Some(DUPLICATE_LOGIN));
+    assert!(older.had_to_leave(DUPLICATE_LOGIN));
     assert_eq!(world.game.players.len(), 1);
     assert_eq!(world.player(2).to_nbt(), before);
 }
@@ -176,7 +176,7 @@ fn only_the_last_of_several_new_sessions_counts() {
         world.ticks(ticks);
         let _newer = world.arrive(1);
         older.receive();
-        assert_eq!(older.reason_to_leave(), Some(DUPLICATE_LOGIN));
+        assert!(older.had_to_leave(DUPLICATE_LOGIN));
         world.ticks(50);
         assert_eq!(world.game.players.len(), 1);
     }
@@ -235,7 +235,7 @@ fn players_with_unusable_data_stay_outside() {
     let mut world = World::open(dir.path());
     let mut client = world.arrive(1);
     client.receive();
-    assert_eq!(client.reason_to_leave(), Some(INVALID_DATA));
+    assert!(client.had_to_leave(INVALID_DATA));
     assert!(world.game.players.is_empty());
     let _other = world.arrive(2);
     world.game.close().expect("a working disk");

@@ -13,10 +13,11 @@ use waterlemon_protocol::chunk::{
 };
 use waterlemon_protocol::configuration::{self, KnownPack};
 use waterlemon_protocol::play::{
-    self, Click, ClickKind, Clientbound, DigAction, EntityData, ExpectedStack, GameMode, ItemStack,
-    Login, Movement, Serverbound, SoundSource, Swing, UseOn,
+    self, ArgumentType, Click, ClickKind, Clientbound, CommandNode, DigAction, EntityData,
+    ExpectedStack, GameMode, ItemStack, Login, Movement, NodeKind, Serverbound, SoundSource, Swing,
+    UseOn,
 };
-use waterlemon_protocol::text::{Text, Translation};
+use waterlemon_protocol::text::Text;
 use waterlemon_protocol::{DecodeError, EncodeError};
 
 const POSITION: Vec3 = Vec3 {
@@ -65,10 +66,7 @@ fn configuration_packets_match_vanilla() {
         ),
         (Clientbound::Finish, "03"),
         (
-            Clientbound::Disconnect(Translation {
-                key: "a",
-                arguments: &["b"],
-            }),
+            Clientbound::Disconnect(&Text::translate("a", [Text::literal("b")])),
             "020a0800097472616e736c617465000161090004776974680800000001000162 00",
         ),
     ] {
@@ -207,10 +205,10 @@ fn packets_sent_while_playing_match_vanilla() {
             "2d0102030405060708",
         ),
         (
-            Clientbound::Disconnect(Translation {
-                key: "multiplayer.disconnect.duplicate_login",
-                arguments: &[],
-            }),
+            Clientbound::Disconnect(&Text::translate(
+                "multiplayer.disconnect.duplicate_login",
+                [],
+            )),
             "200a0800097472616e736c61746500266d756c7469706c617965722e646973636f6e6e6563742e6475\
             706c69636174655f6c6f67696e00",
         ),
@@ -220,19 +218,109 @@ fn packets_sent_while_playing_match_vanilla() {
 }
 
 #[test]
-fn message_with_arguments_matches_vanilla() {
-    let packet = Clientbound::Disconnect(Translation {
-        key: "multiplayer.disconnect.incompatible",
-        arguments: &["26.3"],
-    })
-    .encode()
-    .expect("a short message");
-    let vanilla = b"\x0a\x09\0\x04with\x08\0\0\0\x01\0\x0426.3\x08\0\x09translate\0\x23multiplayer.disconnect.incompatible\0";
+fn texts_match_vanilla() {
+    let error = Text::literal("")
+        .color("gray")
+        .append(Text::literal("abc "))
+        .append(Text::literal("rest").color("red").underlined())
+        .append(
+            Text::translate("command.context.here", [])
+                .color("red")
+                .italic(),
+        );
+    let reason = Text::translate(
+        "multiplayer.disconnect.banned.reason",
+        [Text::literal("griefing")],
+    );
+    for (name, packet) in [
+        ("styled_text", Clientbound::Message(&error)),
+        ("disconnect", Clientbound::Disconnect(&reason)),
+    ] {
+        let packet = packet.encode().expect("a short message");
+        let vanilla = bytes(official(&format!("c {name}")));
+        // The order of the fields has no meaning.
+        let read = |bytes: &[u8]| {
+            let mut rest = &bytes[1..];
+            let text = Tag::read(&mut rest, 10_000).expect("valid NBT");
+            (bytes[0], text, rest.to_vec())
+        };
+        assert_eq!(read(&packet), read(&vanilla), "{name}");
+    }
+}
 
-    // The order of the fields has no meaning.
-    let read = |mut bytes: &[u8]| Tag::read(&mut bytes, 1024).expect("valid NBT");
-    assert_eq!(packet[0], 32);
-    assert_eq!(read(&packet[1..]), read(vanilla));
+/// The commands `first` with numbers, `second` with a permission and `third`
+/// with one argument of every other type.
+#[test]
+fn commands_match_vanilla() {
+    let integer = |min, max| ArgumentType::Integer { min, max };
+    let entities = |is_single, only_players| ArgumentType::Entities {
+        is_single,
+        only_players,
+    };
+    let node = |kind, is_executable, children| CommandNode {
+        kind,
+        is_executable,
+        is_restricted: false,
+        children,
+    };
+    let argument = |name, kind| NodeKind::Argument {
+        name,
+        kind,
+        asks_server: false,
+    };
+    let role = NodeKind::Argument {
+        name: "role",
+        kind: ArgumentType::Word,
+        asks_server: true,
+    };
+    let mut nodes = vec![
+        node(NodeKind::Root, false, vec![1, 2, 3]),
+        node(NodeKind::Literal("first"), true, vec![4, 5, 6]),
+        CommandNode {
+            is_restricted: true,
+            ..node(NodeKind::Literal("second"), false, vec![7])
+        },
+        node(NodeKind::Literal("third"), false, (8..20).collect()),
+        node(argument("count", integer(1, 64)), true, vec![]),
+        node(argument("low", integer(5, i32::MAX)), false, vec![]),
+        node(argument("any", integer(i32::MIN, i32::MAX)), false, vec![]),
+        node(role, false, vec![20]),
+    ];
+    let types = [
+        entities(true, false),
+        entities(false, false),
+        entities(true, true),
+        entities(false, true),
+        ArgumentType::Profiles,
+        ArgumentType::Position,
+        ArgumentType::BlockPosition,
+        ArgumentType::Rotation,
+        ArgumentType::Time { min: 0 },
+        ArgumentType::Time { min: -5 },
+        ArgumentType::GameMode,
+        ArgumentType::Item,
+    ];
+    let names: Vec<_> = (0..types.len()).map(|index| format!("t{index}")).collect();
+    let third = names.iter().zip(types);
+    nodes.extend(third.map(|(name, kind)| node(argument(name, kind), false, vec![])));
+    nodes.push(node(argument("text", ArgumentType::Text), true, vec![]));
+
+    let packet = Clientbound::Commands(&nodes).encode();
+    assert_eq!(hex(packet), official("c commands"));
+
+    let suggestions = Clientbound::Suggestions {
+        id: 4,
+        start: 6,
+        length: 2,
+        texts: &["admin".into(), "adult".into()],
+    };
+    assert_eq!(hex(suggestions.encode()), official("c command_suggestions"));
+
+    let level = Clientbound::PermissionLevel {
+        player: 7,
+        level: 2,
+    };
+    assert_eq!(hex(level.encode()), "22000000071a");
 }
 
 /// The reference packet has sections with every number of bits, different height
@@ -582,7 +670,17 @@ fn actions_of_players_are_decoded() {
         ("loaded", Serverbound::Loaded),
         ("carried_item", Serverbound::HoldSlot(8)),
         ("abilities", Serverbound::Fly(true)),
-        ("suggestion", Serverbound::Ignored),
+        (
+            "suggestion",
+            Serverbound::Suggest {
+                id: 4,
+                input: "/gam".into(),
+            },
+        ),
+        (
+            "change_game_mode",
+            Serverbound::ChangeGameMode(GameMode::Spectator),
+        ),
         ("pick_item", Serverbound::Ignored),
     ] {
         let packet = bytes(official(&format!("s {name}")));

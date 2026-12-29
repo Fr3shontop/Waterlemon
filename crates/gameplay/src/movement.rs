@@ -11,7 +11,7 @@ use crate::blocks::SCAFFOLDING;
 use crate::physics::{self, Liquid};
 
 // Vanilla limits of coordinates.
-const MAX_HORIZONTAL: f64 = 3.0e7;
+pub const MAX_HORIZONTAL: f64 = 3.0e7;
 const MAX_VERTICAL: f64 = 2.0e7;
 /// The longest way that a client can report at once, in blocks. The client
 /// reports 20 times per second and the fastest fall is below 4 blocks per tick.
@@ -113,13 +113,18 @@ impl PlayerPosition {
     /// The place where a player was the last time. Returns `None` if nobody can
     /// be there.
     pub fn saved(position: Vec3, rotation: Rotation) -> Option<Self> {
+        Self::is_possible(position, rotation).then(|| Self::new(position, rotation))
+    }
+
+    /// Whether somebody can be there. Infinite and undefined numbers are not
+    /// possible.
+    pub fn is_possible(position: Vec3, rotation: Rotation) -> bool {
         let Vec3 { x, y, z } = position;
-        let is_valid = x.abs() <= MAX_HORIZONTAL
+        x.abs() <= MAX_HORIZONTAL
             && z.abs() <= MAX_HORIZONTAL
             && y.abs() <= MAX_VERTICAL
             && rotation.yaw.is_finite()
-            && rotation.pitch.abs() <= 90.0;
-        is_valid.then(|| Self::new(position, rotation))
+            && rotation.pitch.abs() <= 90.0
     }
 
     pub fn position(&self) -> Vec3 {
@@ -211,6 +216,10 @@ impl PlayerPosition {
             y: to.y.clamp(-MAX_VERTICAL, MAX_VERTICAL),
             z: to.z.clamp(-MAX_HORIZONTAL, MAX_HORIZONTAL),
         };
+        // Clients fall slowly until they get the chunks. The server waits.
+        if !map.contains(BlockPos::from(self.position).into()) {
+            return Ok(Step::Done);
+        }
         // The server cannot check anything there.
         if !map.contains(BlockPos::from(to).into()) {
             return Ok(Step::Rejected);
@@ -414,6 +423,22 @@ mod tests {
         player.teleport();
         let step = player.apply(to(at(f64::NAN)), &map, SURVIVAL);
         assert_eq!(step, Err(InvalidMovement));
+    }
+
+    /// Otherwise the client would be teleported again and again until the chunks
+    /// are there.
+    #[test]
+    fn players_wait_where_the_world_is_not_loaded() {
+        let map = world(&[]);
+        let mut player = player(at(500.5));
+        player.teleport();
+        let step = player.confirm_teleport(1, to(at(500.5)), &map, SURVIVAL);
+        assert_eq!(step, Ok(Step::Done));
+        for way in [Vec3::new(0.0, -0.1, 0.0), Vec3::new(-499.0, 0.0, 0.0)] {
+            let step = player.apply(to(at(500.5) + way), &map, SURVIVAL);
+            assert_eq!(step, Ok(Step::Done));
+            assert_eq!(player.position(), at(500.5));
+        }
     }
 
     #[test]

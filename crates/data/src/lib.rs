@@ -228,6 +228,8 @@ pub fn block_drops(block: u16) -> &'static [Pool] {
 /// What an item can do in its default state.
 #[derive(Debug)]
 pub struct ItemFacts {
+    /// Clients know its name as `block.minecraft.…` and not as `item.minecraft.…`.
+    pub is_named_like_block: bool,
     pub max_count: u8,
     /// How much an item can be used until it breaks, 0 for ever.
     pub max_damage: u16,

@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 use waterlemon_common::ChunkPos;
 use waterlemon_nbt::Compound;
-use waterlemon_world::{ChunkMap, Level, Storage, StorageError, Unsaved, Unusable};
+use waterlemon_world::{ChunkMap, Level, SaveCheck, Storage, StorageError, Unsaved, Unusable};
 
 use crate::view::at_offset;
 
@@ -177,9 +177,9 @@ impl Chunks {
         }
     }
 
-    /// Asks the storage to save players. Those for which it has no room are
-    /// saved later.
-    pub fn save_players(&mut self, players: impl IntoIterator<Item = (Uuid, Compound)>) {
+    /// Asks the storage to save players. Returns `false` if it has no room for
+    /// some of them, who are saved later.
+    pub fn save_players(&mut self, players: impl IntoIterator<Item = (Uuid, Compound)>) -> bool {
         self.unsaved_players.extend(players);
         let players = std::mem::take(&mut self.unsaved_players).into_iter();
         let players = players.map(|(id, data)| Unsaved::Player(id, data));
@@ -188,6 +188,7 @@ impl Chunks {
                 self.unsaved_players.insert(id, data);
             }
         }
+        self.unsaved_players.is_empty()
     }
 
     /// Asks the storage to save something. `time` is the age of the world.
@@ -196,8 +197,14 @@ impl Chunks {
         self.storage.save(unsaved, time)
     }
 
-    pub fn save_level(&self, level: &Level) {
-        self.storage.save_level(level);
+    /// Returns `false` if the storage has no room for it.
+    pub fn save_level(&self, level: &Level) -> bool {
+        self.storage.save_level(level)
+    }
+
+    /// Asks whether everything is on the disk that was saved up to now.
+    pub fn check_saved(&self) -> Option<SaveCheck> {
+        self.storage.check()
     }
 
     /// Saves everything and waits until it is on the disk.

@@ -3,15 +3,17 @@
 use waterlemon_common::{BlockPos, Rotation, Vec3};
 
 use super::item::read_stack;
-use super::{ExpectedStack, ItemStack};
+use super::{ExpectedStack, GameMode, ItemStack};
 use crate::reader::{DecodeError, Reader};
 
 const ACCEPT_TELEPORTATION: i32 = 0;
 const ATTACK: i32 = 1;
+const CHANGE_GAME_MODE: i32 = 5;
 const CHAT_COMMAND: i32 = 7;
 const CHAT: i32 = 9;
 const CHUNK_BATCH_RECEIVED: i32 = 11;
 const CLIENT_COMMAND: i32 = 12;
+const COMMAND_SUGGESTION: i32 = 15;
 const CONTAINER_CLICK: i32 = 18;
 const CONTAINER_CLOSE: i32 = 19;
 const KEEP_ALIVE: i32 = 28;
@@ -33,6 +35,7 @@ const LAST: i32 = 68;
 /// The most characters of a chat message.
 const MAX_CHAT_LENGTH: usize = 256;
 const MAX_COMMAND_LENGTH: usize = 32767;
+const MAX_SUGGESTION_LENGTH: usize = 32500;
 const SIGNATURE_LENGTH: usize = 256;
 /// The most slots that a client can change with one click.
 const MAX_CHANGED_SLOTS: usize = 128;
@@ -51,12 +54,17 @@ pub enum Serverbound {
     AcceptTeleport { id: i32, movement: Movement },
     /// `minecraft:attack` with the ID of an entity
     Attack { entity: i32 },
+    /// `minecraft:change_game_mode`, a key instead of a command
+    ChangeGameMode(GameMode),
     /// `minecraft:chat_command` without the slash
     ChatCommand(String),
     /// `minecraft:chat`. The server does not check signatures.
     Chat(String),
     /// `minecraft:chunk_batch_received` with the speed the client can handle.
     ChunkBatchReceived { chunks_per_tick: f32 },
+    /// `minecraft:command_suggestion`: how can this command go on? The input
+    /// starts with the slash.
+    Suggest { id: i32, input: String },
     /// `minecraft:client_command`: leave the death screen.
     Respawn,
     /// `minecraft:container_click`
@@ -165,7 +173,15 @@ impl Serverbound {
             ATTACK => Self::Attack {
                 entity: reader.var_int()?,
             },
+            CHANGE_GAME_MODE => {
+                let mode = GameMode::from_id(reader.var_int()?);
+                Self::ChangeGameMode(mode.ok_or(DecodeError::InvalidValue("game mode"))?)
+            }
             CHAT_COMMAND => Self::ChatCommand(reader.string(MAX_COMMAND_LENGTH)?.into()),
+            COMMAND_SUGGESTION => Self::Suggest {
+                id: reader.var_int()?,
+                input: reader.string(MAX_SUGGESTION_LENGTH)?.into(),
+            },
             CHAT => {
                 let message = reader.string(MAX_CHAT_LENGTH)?.into();
                 // The time, the salt and the signature.

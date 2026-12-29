@@ -434,7 +434,7 @@ fn impossible_targets_end_the_session() {
         attacker.hit(target);
         world.game.tick();
         attacker.receive();
-        assert_eq!(attacker.reason_to_leave(), Some(INVALID_TARGET));
+        assert!(attacker.had_to_leave(INVALID_TARGET));
     }
 }
 

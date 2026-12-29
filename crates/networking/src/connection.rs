@@ -9,6 +9,7 @@ use waterlemon_auth::{InvalidAnswer, SessionError, SharedSecret};
 use waterlemon_protocol::compression::{self, CompressionError};
 use waterlemon_protocol::encryption::{Decryptor, Encryptor};
 use waterlemon_protocol::frame::{self, Frame, FrameError};
+use waterlemon_protocol::text::Text;
 use waterlemon_protocol::{DecodeError, EncodeError};
 
 /// The longest packet accepted from a client that has not started playing. This
@@ -52,7 +53,7 @@ pub enum ConnectionError {
     #[error("the client did not answer the keep alive correctly")]
     NoKeepAlive,
     #[error("the session had to end: {0}")]
-    Kicked(&'static str),
+    Kicked(Text),
     #[error("the client requested the status twice")]
     RepeatedStatusRequest,
     #[error("the client sent a packet that does not belong here")]

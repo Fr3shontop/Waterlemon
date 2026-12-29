@@ -3,12 +3,13 @@
 use uuid::Uuid;
 use waterlemon_common::{BlockPos, ChunkPos, GameProfile, Rotation, Vec3};
 
+use super::commands::{self, CommandNode};
 use super::item::write_stack;
 use super::{GameMode, ItemStack};
 use crate::chunk::{Chunk, Section, write_light};
 use crate::login::write_profile;
-use crate::text::{Text, Translation};
-use crate::writer::{EncodeError, Writer};
+use crate::text::Text;
+use crate::writer::{EncodeError, MAX_STRING_LENGTH, Writer};
 
 const ADD_ENTITY: i32 = 1;
 const ANIMATE: i32 = 2;
@@ -19,6 +20,8 @@ const CHUNK_BATCH_FINISHED: i32 = 11;
 const CHUNK_BATCH_START: i32 = 12;
 const CONTAINER_SET_CONTENT: i32 = 18;
 const CONTAINER_SET_SLOT: i32 = 20;
+const COMMAND_SUGGESTIONS: i32 = 15;
+const COMMANDS: i32 = 16;
 const DAMAGE_EVENT: i32 = 25;
 const DISCONNECT: i32 = 32;
 const ENTITY_EVENT: i32 = 34;
@@ -57,7 +60,6 @@ const SWING_ANIMATION: i32 = 123;
 const SYSTEM_CHAT: i32 = 124;
 const TAKE_ITEM_ENTITY: i32 = 127;
 
-const MAX_IDENTIFIER_LENGTH: u16 = 32767;
 /// The game event that ends the wait on the loading screen once the chunk of
 /// the player is there.
 const LEVEL_CHUNKS_LOAD_START: u8 = 13;
@@ -72,6 +74,8 @@ const UPDATE_LISTED: u8 = 1 << 3;
 const BLOCK_BROKEN: i32 = 2001;
 /// The entity event of a death.
 const DEATH: u8 = 3;
+/// The level is added to it.
+const PERMISSION_LEVEL: u8 = 24;
 const VANISH: u8 = 60;
 /// The entity events of broken items, in the order of the slots of
 /// `minecraft:set_equipment`.
@@ -113,7 +117,7 @@ pub enum Clientbound<'a> {
     /// `minecraft:chunk_batch_start`
     ChunkBatchStart,
     /// `minecraft:disconnect`
-    Disconnect(Translation<'a>),
+    Disconnect(&'a Text),
     /// `minecraft:forget_level_chunk`
     ForgetChunk(ChunkPos),
     /// `minecraft:game_event`: the server starts to send chunks.
@@ -290,6 +294,19 @@ pub enum Clientbound<'a> {
     SpawnPosition { dimension: &'a str, block: BlockPos },
     /// `minecraft:system_chat`
     Message(&'a Text),
+    /// `minecraft:commands` that the player may use. The first node is the root.
+    Commands(&'a [CommandNode<'a>]),
+    /// `minecraft:command_suggestions`: how a part of the input can go on. The
+    /// position and the length count UTF-16 units.
+    Suggestions {
+        id: i32,
+        start: i32,
+        length: i32,
+        texts: &'a [String],
+    },
+    /// `minecraft:entity_event`: what the client lets its player do, from 0 to 4.
+    /// The key F3 with F4 needs 2.
+    PermissionLevel { player: i32, level: u8 },
 }
 
 /// A visible property of an entity.
@@ -532,6 +549,35 @@ impl Clientbound<'_> {
                 writer.u8(DEATH);
                 writer
             }
+            Self::PermissionLevel { player, level } => {
+                let mut writer = Writer::new(ENTITY_EVENT);
+                writer.i32(*player);
+                writer.u8(PERMISSION_LEVEL + level);
+                writer
+            }
+            Self::Commands(nodes) => {
+                let mut writer = Writer::new(COMMANDS);
+                commands::write(&mut writer, nodes)?;
+                writer
+            }
+            Self::Suggestions {
+                id,
+                start,
+                length,
+                texts,
+            } => {
+                let mut writer = Writer::new(COMMAND_SUGGESTIONS);
+                writer.var_int(*id);
+                writer.var_int(*start);
+                writer.var_int(*length);
+                writer.count(texts.len(), usize::MAX)?;
+                for text in *texts {
+                    writer.string(text, MAX_STRING_LENGTH)?;
+                    // No explanation.
+                    writer.bool(false);
+                }
+                writer
+            }
             Self::Vanish { entity } => {
                 let mut writer = Writer::new(ENTITY_EVENT);
                 writer.i32(*entity);
@@ -746,7 +792,7 @@ impl Clientbound<'_> {
             }
             Self::SpawnPosition { dimension, block } => {
                 let mut writer = Writer::new(SET_DEFAULT_SPAWN_POSITION);
-                writer.string(dimension, MAX_IDENTIFIER_LENGTH)?;
+                writer.string(dimension, MAX_STRING_LENGTH)?;
                 writer.i64(pack(*block));
                 writer.f32(0.0);
                 writer.f32(0.0);
@@ -853,7 +899,7 @@ impl Login<'_> {
         // Hardcore.
         writer.bool(false);
         writer.count(1, 1)?;
-        writer.string(self.dimension, MAX_IDENTIFIER_LENGTH)?;
+        writer.string(self.dimension, MAX_STRING_LENGTH)?;
         writer.var_int(self.max_players.into());
         writer.var_int(self.view_distance.into());
         writer.var_int(self.simulation_distance.into());
@@ -873,7 +919,7 @@ impl Login<'_> {
     /// The part that is also sent after a death.
     fn write_world(&self, writer: &mut Writer) -> Result<(), EncodeError> {
         writer.var_int(self.dimension_type.into());
-        writer.string(self.dimension, MAX_IDENTIFIER_LENGTH)?;
+        writer.string(self.dimension, MAX_STRING_LENGTH)?;
         writer.i64(self.hashed_seed);
         writer.u8(self.game_mode as u8);
         // No previous game mode.

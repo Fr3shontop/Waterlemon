@@ -14,6 +14,7 @@ use tokio::time::timeout;
 use uuid::{Uuid, uuid};
 use waterlemon_gameplay::{GameThread, NewPlayer};
 use waterlemon_networking::{Authentication, Server, Settings};
+use waterlemon_permissions::{Permissions, Roles};
 use waterlemon_protocol::encryption::{Decryptor, Encryptor};
 use waterlemon_protocol::play::GameMode;
 use waterlemon_protocol::status::{Players, ServerStatus, Version};
@@ -52,12 +53,15 @@ impl Game {
             online_mode: false,
             game_mode: GameMode::Survival,
         };
-        let (thread, players) = GameThread::start(storage, level, settings).expect("a thread");
+        let permissions = Permissions::load(dir.path().join("players.toml"), Roles::default());
+        let permissions = permissions.expect("no file yet");
+        let (thread, link) =
+            GameThread::start(storage, level, settings, permissions).expect("a thread");
         let game = Self {
             thread: Some(thread),
             dir,
         };
-        (game, players)
+        (game, link.players)
     }
 }
 

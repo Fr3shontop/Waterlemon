@@ -60,6 +60,9 @@ pub struct Player {
     /// Stacks from nowhere that the player has thrown away in creative mode
     pub creative_throws: Throttle,
     pub messages: Throttle,
+    /// The last command that the client wants to complete, with the ID of its
+    /// request
+    pub question: Option<(i32, String)>,
     /// The block that the player breaks at the moment
     pub digging: Option<Digging>,
     /// A block that the client believes to be broken although it needs a little
@@ -136,6 +139,7 @@ impl Player {
             seen: HashSet::new(),
             creative_throws: Throttle::default(),
             messages: Throttle::default(),
+            question: None,
             digging: None,
             unfinished: None,
             handled_action: None,

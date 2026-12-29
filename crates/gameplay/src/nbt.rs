@@ -84,12 +84,13 @@ impl Entity {
                     Some(Tag::Short(value)) => value,
                     _ => 0,
                 };
-                let pickup_delay = short("PickupDelay");
+                let (pickup_delay, age) = (short("PickupDelay"), short("Age"));
                 let kind = Kind::Item {
                     stack,
                     pickup_delay,
+                    owner: uuid(other.remove("Owner").as_ref()),
                 };
-                (short("Age").into(), kind)
+                (age.into(), kind)
             }
             FALLING_BLOCK => {
                 let state = BlockState::from_nbt(saved.get("BlockState")?)?;
@@ -142,12 +143,16 @@ impl Entity {
             Kind::Item {
                 stack,
                 pickup_delay,
-            } => saved.extend([
-                ("id".into(), text(ITEM)),
-                ("Age".into(), Tag::Short(self.age as i16)),
-                ("PickupDelay".into(), Tag::Short(*pickup_delay)),
-                ("Item".into(), Tag::Compound(stack.to_nbt())),
-            ]),
+                owner,
+            } => {
+                saved.extend([
+                    ("id".into(), text(ITEM)),
+                    ("Age".into(), Tag::Short(self.age as i16)),
+                    ("PickupDelay".into(), Tag::Short(*pickup_delay)),
+                    ("Item".into(), Tag::Compound(stack.to_nbt())),
+                ]);
+                saved.extend(owner.map(|owner| ("Owner".into(), uuid_to_nbt(owner))));
+            }
             Kind::FallingBlock { state, .. } => saved.extend([
                 ("id".into(), text(FALLING_BLOCK)),
                 ("Time".into(), Tag::Int(self.age)),
@@ -287,6 +292,7 @@ mod tests {
                 ("Health", Tag::Short(5)),
                 ("Age", Tag::Short(77)),
                 ("PickupDelay", Tag::Short(8)),
+                ("Owner", uuid_to_nbt(Uuid::from_u128(5))),
                 ("Item", Tag::Compound(stack("stone", 3).to_nbt())),
             ],
         );
@@ -306,6 +312,7 @@ mod tests {
         let item_kind = Kind::Item {
             stack: stack("stone", 3),
             pickup_delay: 8,
+            owner: Some(Uuid::from_u128(5)),
         };
         let block_kind = Kind::FallingBlock {
             state: stairs,
@@ -329,6 +336,7 @@ mod tests {
         let new = Entity::item(stack("dirt", 1), position, Vec3::ZERO, &mut Random::new(1));
         let saved = new.to_nbt();
         assert_eq!(saved["Item"], Tag::Compound(stack("dirt", 1).to_nbt()));
+        assert!(!saved.contains_key("Owner"));
         assert_eq!(Entity::from_nbt(&saved), Some(new));
     }
 

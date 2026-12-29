@@ -24,6 +24,7 @@ rsa.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
+waterlemon-permissions.workspace = true
 waterlemon-world.workspace = true
 
 [lints]

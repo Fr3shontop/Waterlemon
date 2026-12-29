@@ -121,10 +121,11 @@ impl World {
         rejected.collect()
     }
 
-    /// Asks the storage to save everything except for the players.
-    pub fn save(&mut self) {
-        self.save_chunks(|_| true);
-        self.chunks.save_level(&self.level);
+    /// Asks the storage to save everything except for the players. Returns
+    /// `false` if it has no room for something, which is saved the next time.
+    pub fn save(&mut self) -> bool {
+        let has_chunks = self.save_chunks(|_| true).is_empty();
+        self.chunks.save_level(&self.level) && has_chunks
     }
 
     /// Saves everything and waits until it is on the disk.

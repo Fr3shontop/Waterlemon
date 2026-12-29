@@ -10,6 +10,7 @@ publish = false
 
 [workspace.dependencies]
 waterlemon-auth = { path = "crates/auth" }
+waterlemon-commands = { path = "crates/commands" }
 waterlemon-common = { path = "crates/common" }
 waterlemon-config = { path = "crates/config" }
 waterlemon-data = { path = "crates/data" }

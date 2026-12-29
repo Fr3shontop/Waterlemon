@@ -22,6 +22,17 @@ const OWN_INVENTORY: i32 = 0;
 impl Game {
     /// Throws a stack in the direction in which the player looks.
     fn throw(&mut self, id: i32, stack: Stack) {
+        self.throw_item(
+            id,
+            Kind::Item {
+                stack,
+                pickup_delay: PICKUP_DELAY,
+                owner: None,
+            },
+        );
+    }
+
+    pub(super) fn throw_item(&mut self, id: i32, item: Kind) {
         let Some(player) = self.players.get(&id) else {
             return;
         };
@@ -30,18 +41,23 @@ impl Game {
         let (turn, speed) = (random.fraction() * TAU, random.fraction() * 0.02);
         let lift = (random.fraction() - random.fraction()) * 0.1 + 0.1;
         let noise = Vec3::new(turn.cos() * speed, lift, turn.sin() * speed);
-        self.drop_from(id, stack, direction * 0.3 + noise);
+        self.drop_item(id, item, direction * 0.3 + noise);
     }
 
     /// Lets a stack fly away from a player.
     pub(super) fn drop_from(&mut self, id: i32, stack: Stack, motion: Vec3) {
+        let item = Kind::Item {
+            stack,
+            pickup_delay: PICKUP_DELAY,
+            owner: None,
+        };
+        self.drop_item(id, item, motion);
+    }
+
+    fn drop_item(&mut self, id: i32, item: Kind, motion: Vec3) {
         if let Some(player) = self.players.get(&id) {
-            let kind = Kind::Item {
-                stack,
-                pickup_delay: PICKUP_DELAY,
-            };
             let start = player.eyes() - Vec3::new(0.0, 0.3, 0.0);
-            let entity = Entity::new(kind, start, motion, &mut self.world.random);
+            let entity = Entity::new(item, start, motion, &mut self.world.random);
             self.world.spawn(entity);
         }
     }
@@ -138,13 +154,14 @@ impl Game {
         }
         let reach = physics::grown(&player.body(), REACH);
         let is_near = |entity: &Entity| {
-            let is_ready = matches!(
-                entity.kind,
+            let is_ready = match entity.kind {
                 Kind::Item {
-                    pickup_delay: 0,
+                    pickup_delay,
+                    owner,
                     ..
-                }
-            );
+                } => pickup_delay == 0 && owner.is_none_or(|owner| owner == player.profile.id),
+                Kind::FallingBlock { .. } => false,
+            };
             is_ready && physics::overlap(&reach, &entity.body())
         };
         let entities = self.world.entities.iter();

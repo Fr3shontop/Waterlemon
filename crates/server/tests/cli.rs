@@ -5,8 +5,9 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdout, Command, Stdio};
-use std::time::Duration;
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 struct Run {
     code: Option<i32>,
@@ -30,9 +31,32 @@ fn command(dir: &Path, args: &[&str]) -> Command {
     command
 }
 
+/// Waits until the process has ended, but not forever.
+fn has_ended(process: &mut Child) -> bool {
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(60) {
+        if process.try_wait().expect("a process").is_some() {
+            return true;
+        }
+        sleep(Duration::from_millis(20));
+    }
+    false
+}
+
 /// Runs the server in the given directory and waits for it to exit.
 fn waterlemon(dir: &Path, args: &[&str]) -> Run {
-    let output = command(dir, args).output().expect("run the binary");
+    let mut process = command(dir, args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run the binary");
+    let has_ended = has_ended(&mut process);
+    if !has_ended {
+        process.kill().expect("a running process");
+    }
+    let output = process.wait_with_output().expect("the output");
+    assert!(has_ended, "the server does not stop");
     Run {
         code: output.status.code(),
         stdout: String::from_utf8(output.stdout).expect("stdout is UTF-8"),
@@ -43,6 +67,8 @@ fn waterlemon(dir: &Path, args: &[&str]) -> Run {
 /// A server that runs until the end of the test.
 struct RunningServer {
     process: Child,
+    /// The console of the administrator, until it is closed
+    stdin: Option<ChildStdin>,
     stdout: BufReader<ChildStdout>,
     /// Everything logged until the server started listening.
     log: String,
@@ -52,12 +78,15 @@ struct RunningServer {
 impl RunningServer {
     fn start(dir: &Path, args: &[&str]) -> Self {
         let mut process = command(dir, args)
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
             .expect("run the binary");
+        let stdin = process.stdin.take();
         let stdout = BufReader::new(process.stdout.take().expect("a piped stdout"));
         let mut server = Self {
             process,
+            stdin,
             stdout,
             log: String::new(),
             address: String::new(),
@@ -71,6 +100,21 @@ impl RunningServer {
             }
         }
         server
+    }
+
+    fn type_line(&mut self, line: &[u8]) {
+        let console = self.stdin.as_mut().expect("an open console");
+        console.write_all(line).expect("the server reads");
+        console.write_all(b"\n").expect("the server reads");
+    }
+
+    /// Waits until the server has ended and returns its exit code. Its console
+    /// stays open.
+    fn wait(&mut self) -> Option<i32> {
+        assert!(has_ended(&mut self.process), "the server does not stop");
+        let rest = self.stdout.read_to_string(&mut self.log);
+        rest.expect("stdout is UTF-8");
+        self.process.wait().expect("an ended process").code()
     }
 
     /// Asks for the status like the client's server list, then pings.
@@ -260,8 +304,6 @@ fn world_is_created_once_and_opened_again() {
     assert_contains(&server.log, &["my world"]);
 }
 
-/// Tests cannot send signals on Windows without unsafe code.
-#[cfg(unix)]
 #[test]
 fn world_is_saved_when_the_server_is_stopped() {
     use waterlemon_world::{Generator, Storage};
@@ -270,22 +312,98 @@ fn world_is_saved_when_the_server_is_stopped() {
     let dir = workdir("stopped", &[("server.toml", config)]);
     let _ = fs::remove_dir_all(dir.join("world"));
     let mut last_time = 0;
-    for signal in ["-INT", "-TERM"] {
+    // Tests cannot send signals on Windows without unsafe code.
+    let ways = if cfg!(unix) {
+        &["stop", "-INT", "-TERM"][..]
+    } else {
+        &["stop"]
+    };
+    for way in ways {
         let mut server = RunningServer::start(&dir, &[]);
         // The world gets older. It is saved regularly only after a minute.
-        std::thread::sleep(Duration::from_secs(1));
-        let id = server.process.id().to_string();
-        let kill = Command::new("kill").args([signal, &id]).status();
-        assert!(kill.expect("run kill").success());
-        let status = server.process.wait().expect("a running server");
-        assert_eq!(status.code(), Some(0), "{signal}");
+        sleep(Duration::from_secs(1));
+        if way.starts_with('-') {
+            let id = server.process.id().to_string();
+            let kill = Command::new("kill").args([*way, &id]).status();
+            assert!(kill.expect("run kill").success());
+        } else {
+            server.type_line(way.as_bytes());
+        }
+        assert_eq!(server.wait(), Some(0), "{way}");
+        assert_contains(&server.log, &["stopping", "saving the world", "stopped"]);
 
         let (storage, level) =
             Storage::open(&dir.join("world"), Generator::Flat).expect("a saved world");
-        assert!(level.time > last_time, "{signal}: {}", level.time);
+        assert!(level.time > last_time, "{way}: {}", level.time);
         last_time = level.time;
         storage.close(Vec::new(), &level).expect("a working disk");
     }
+}
+
+#[test]
+fn administrator_can_type_commands() {
+    let config = "[network]\naddress = \"127.0.0.1:0\"\nonline_mode = false\n\n\
+        [world]\ngenerator = \"flat\"\n\n[roles]\nhelper = [\"command.kick\"]\n";
+    let dir = workdir("console", &[("server.toml", config)]);
+    // The last run of the test left it.
+    let _ = fs::remove_file(dir.join("players.toml"));
+
+    let mut server = RunningServer::start(&dir, &[]);
+    for line in [
+        // This is not text, but it does no harm.
+        &b"\xff\xfe"[..],
+        b"role add Player_1 helper",
+        b"/op Player_2",
+        b"nonsense",
+        b"stop",
+    ] {
+        server.type_line(line);
+    }
+    assert_eq!(server.wait(), Some(0));
+    assert_contains(
+        &server.log,
+        &[
+            "Player_1 has the role helper now",
+            "Player_2 has the role admin now",
+            "nonsense<--[HERE]",
+        ],
+    );
+    let players = fs::read_to_string(dir.join("players.toml")).expect("the saved players");
+    assert_contains(&players, &["Player_1", "helper", "Player_2", "admin"]);
+
+    // The next run knows them. A service has no input at all.
+    let mut server = RunningServer::start(&dir, &[]);
+    server.type_line(b"role list Player_2");
+    drop(server.stdin.take());
+    sleep(Duration::from_millis(500));
+    assert_contains(&server.status(), &["777"]);
+    let mut line = String::new();
+    while !line.contains("Player_2") {
+        line.clear();
+        let read = server.stdout.read_line(&mut line);
+        assert_ne!(read.expect("UTF-8"), 0);
+    }
+    assert_contains(&line, &["Player_2 has these roles: admin"]);
+}
+
+#[test]
+fn damaged_players_file_stops_startup_and_is_not_changed() {
+    let players = "[players.nobody]\nname = \"Player_1\"\n";
+    let dir = workdir(
+        "damaged_players",
+        &[
+            ("server.toml", "[network]\naddress = \"127.0.0.1:0\"\n"),
+            ("players.toml", players),
+        ],
+    );
+
+    let run = waterlemon(&dir, &[]);
+
+    assert_eq!(run.code, Some(1), "{}", run.stdout);
+    assert_contains(&run.stderr, &["players.toml", "line 1"]);
+    let content = fs::read_to_string(dir.join("players.toml")).expect("the same file");
+    assert_eq!(content, players);
+    assert!(!dir.join("world").exists());
 }
 
 #[test]
@@ -381,6 +499,7 @@ fn first_start_creates_the_default_config() {
     // This server uses the default port. Whether that is free does not matter,
     // because the test only reads the log from before.
     let mut process = command(&dir, &[])
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()

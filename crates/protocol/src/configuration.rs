@@ -4,8 +4,8 @@ use waterlemon_common::TARGET_VERSION;
 use waterlemon_data::{Registry, RegistryTags};
 
 use crate::reader::{DecodeError, Reader};
-use crate::text::Translation;
-use crate::writer::{EncodeError, Writer};
+use crate::text::Text;
+use crate::writer::{EncodeError, MAX_STRING_LENGTH, Writer};
 
 const CUSTOM_PAYLOAD: i32 = 1;
 const DISCONNECT: i32 = 2;
@@ -19,8 +19,6 @@ const CLIENT_FINISH_CONFIGURATION: i32 = 3;
 const CLIENT_SELECT_KNOWN_PACKS: i32 = 7;
 const LAST_SERVERBOUND: i32 = 9;
 
-/// The default limit of strings in vanilla, in UTF-16 units.
-const MAX_STRING_LENGTH: u16 = 32767;
 /// How many known packs vanilla accepts from a client.
 const MAX_KNOWN_PACKS: usize = 64;
 /// Bounds lists that this server fills itself.
@@ -89,7 +87,7 @@ pub enum Clientbound<'a> {
     /// on the debug screen.
     Brand(&'a str),
     /// `minecraft:disconnect`
-    Disconnect(Translation<'a>),
+    Disconnect(&'a Text),
     /// `minecraft:finish_configuration`. The client answers with the same.
     Finish,
     /// `minecraft:registry_data` without the content of the entries, for a

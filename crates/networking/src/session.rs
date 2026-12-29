@@ -14,7 +14,7 @@ use waterlemon_gameplay::{
 };
 use waterlemon_protocol::configuration;
 use waterlemon_protocol::play::{Clientbound, Serverbound};
-use waterlemon_protocol::text::Translation;
+use waterlemon_protocol::text::Text;
 
 use crate::Shared;
 use crate::connection::{Connection, ConnectionError, Framing};
@@ -49,11 +49,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> PlayerSession<S> {
     pub async fn configure(&mut self, shared: &Shared) -> Result<(), ConnectionError> {
         let result = shared.configuration.send(&mut self.connection).await;
         if let Err(ConnectionError::NoVanillaPack) = result {
-            let reason = Translation {
-                key: "multiplayer.disconnect.incompatible",
-                arguments: &[waterlemon_common::TARGET_VERSION.name],
-            };
-            let packet = configuration::Clientbound::Disconnect(reason).encode()?;
+            let version = Text::literal(waterlemon_common::TARGET_VERSION.name);
+            let reason = Text::translate("multiplayer.disconnect.incompatible", [version]);
+            let packet = configuration::Clientbound::Disconnect(&reason).encode()?;
             self.connection.send(&packet).await?;
             self.connection.close().await?;
         }
@@ -70,13 +68,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> PlayerSession<S> {
             Err(error) => info!(player = name, reason = %error, "left"),
         }
         if let Err(error) = &result
-            && let Some(key) = farewell(error)
+            && let Some(reason) = farewell(error)
         {
-            let reason = Translation {
-                key,
-                arguments: &[],
-            };
-            let packet = Clientbound::Disconnect(reason).encode()?;
+            let packet = Clientbound::Disconnect(&reason).encode()?;
             // The client may no longer read or never close its side.
             let _ = timeout(FAREWELL_LIMIT, async {
                 self.connection.send(&packet).await?;
@@ -89,10 +83,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin> PlayerSession<S> {
 }
 
 /// The explanation for the player. Clients that break the protocol get none.
-fn farewell(error: &ConnectionError) -> Option<&'static str> {
+fn farewell(error: &ConnectionError) -> Option<Text> {
     match error {
-        ConnectionError::Kicked(reason) => Some(reason),
-        ConnectionError::NoKeepAlive => Some("disconnect.timeout"),
+        ConnectionError::Kicked(reason) => Some(reason.clone()),
+        ConnectionError::NoKeepAlive => Some(Text::translate("disconnect.timeout", [])),
         _ => None,
     }
 }
@@ -133,7 +127,8 @@ async fn run(
         // Every branch only waits. Nothing is lost when another one is chosen.
         tokio::select! {
             reason = &mut place.kicked => {
-                return Err(ConnectionError::Kicked(reason.unwrap_or(SERVER_SHUTDOWN)));
+                let reason = Text::translate(reason.unwrap_or(SERVER_SHUTDOWN), []);
+                return Err(ConnectionError::Kicked(reason));
             }
             messages = outgoing.recv() => match messages {
                 Some(messages) => deliver(connection, messages).await?,
@@ -287,7 +282,7 @@ mod tests {
         let mut session = start(1024).await;
         let messages = vec![
             Outgoing::Packet([7].into()),
-            Outgoing::Disconnect("disconnect.test"),
+            Outgoing::Disconnect(Text::translate("disconnect.test", [])),
         ];
         session.game.outgoing.try_send(messages).expect("room");
         drop(session.game.packets);

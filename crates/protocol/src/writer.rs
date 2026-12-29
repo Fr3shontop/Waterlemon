@@ -5,6 +5,9 @@ use waterlemon_nbt::Tag;
 
 use crate::{frame, var_int};
 
+/// The limit of vanilla for strings without one of their own, in UTF-16 units.
+pub const MAX_STRING_LENGTH: u16 = 32767;
+
 /// Why a packet cannot be sent.
 #[derive(Debug, thiserror::Error)]
 pub enum EncodeError {

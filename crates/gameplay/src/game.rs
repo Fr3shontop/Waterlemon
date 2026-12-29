@@ -2,11 +2,12 @@
 
 mod chat;
 mod combat;
+mod commands;
 mod digging;
 mod items;
 mod placing;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use tokio::sync::mpsc::Receiver;
@@ -14,12 +15,15 @@ use tokio::sync::mpsc::error::TryRecvError;
 use tracing::{debug, info};
 use uuid::Uuid;
 use waterlemon_common::{BlockPos, ChunkPos, GameProfile, Random, Rotation, Vec3};
+use waterlemon_permissions::Permissions;
 use waterlemon_protocol::play::{Clientbound, EntityData, GameMode, Login, Serverbound, Swing};
+use waterlemon_protocol::text::Text;
 use waterlemon_world::{Chunk, Generator, HeightMap, Level, Storage, StorageError, Unusable};
 
 use crate::chunk_packet::encode_light;
 use crate::chunks::{Chunks, Request};
 use crate::entities::VOID_DEPTH;
+use crate::metrics::TickMetrics;
 use crate::movement::{InvalidMovement, PlayerPosition, Step};
 use crate::nbt::SavedPlayer;
 use crate::player::{Player, encode};
@@ -28,6 +32,7 @@ use crate::view::{at_offset, nearest_first};
 use crate::world::World;
 use crate::{ChunkBatch, DIMENSION, MAX_WAITING_PACKETS, NewPlayer, Outgoing, Settings};
 use combat::Cause;
+use commands::{CommandTree, Known, Saving};
 pub use digging::Digging;
 
 /// The client counts the time by itself, this only corrects it.
@@ -48,6 +53,17 @@ const NO_PLACE: &str = "multiplayer.disconnect.generic";
 pub struct Game {
     settings: Settings,
     world: World,
+    /// Must be told how long every tick takes.
+    pub metrics: TickMetrics,
+    permissions: Permissions,
+    commands: CommandTree,
+    /// Commands that were typed into the console
+    console: Receiver<String>,
+    /// Players who were here or tried to join, the last one at the end
+    known: VecDeque<Known>,
+    /// The save that somebody has asked for with a command
+    saving: Option<Saving>,
+    /// Closed when the server has to stop
     joins: Receiver<NewPlayer>,
     arriving: Vec<Arrival>,
     /// By the ID of their entity.
@@ -69,7 +85,7 @@ struct Arrival {
 }
 
 impl Arrival {
-    fn refuse(self, reason: &'static str) {
+    fn refuse(self, reason: Text) {
         let messages = vec![Outgoing::Disconnect(reason)];
         // Fails only if the player is already gone.
         let _ = self.player.outgoing.try_send(messages);
@@ -81,14 +97,24 @@ impl Game {
         storage: Storage,
         level: Level,
         settings: Settings,
+        permissions: Permissions,
         joins: Receiver<NewPlayer>,
+        console: Receiver<String>,
     ) -> Self {
+        let commands = commands::all_commands();
+        commands::check_roles(permissions.roles(), &commands);
         let sent_radius = settings.view_distance.saturating_add(1);
         Self {
             sent_radius,
             around: nearest_first(sent_radius.saturating_add(1)),
             settings,
             world: World::new(Chunks::new(storage), level, Random::unpredictable()),
+            metrics: TickMetrics::default(),
+            permissions,
+            commands,
+            console,
+            known: VecDeque::new(),
+            saving: None,
             joins,
             arriving: Vec::new(),
             players: BTreeMap::new(),
@@ -102,6 +128,9 @@ impl Game {
         self.accept_players();
         self.respawn_players();
         self.receive_packets();
+        self.run_console();
+        self.complete_commands();
+        self.finish_saving();
         self.world.update_chunks();
         self.world.tick();
         self.tick_players();
@@ -119,30 +148,40 @@ impl Game {
     }
 
     /// Saves everything.
-    pub fn close(self) -> Result<(), StorageError> {
+    pub fn close(mut self) -> Result<(), StorageError> {
         info!("saving the world");
+        self.save_permissions();
         let players = self.players.values();
         let players = players.map(|player| (player.profile.id, player.to_nbt()));
         let players = players.collect();
         self.world.close(players)
     }
 
-    /// Asks the storage to save everything.
-    fn save(&mut self) {
+    /// Asks the storage to save everything. Returns `false` if it has no room for
+    /// something, which is saved the next time.
+    fn save(&mut self) -> bool {
+        // Usually this has happened already.
+        self.save_permissions();
         let players = self.players.values();
         let players = players.map(|player| (player.profile.id, player.to_nbt()));
-        self.world.chunks.save_players(players);
-        self.world.save();
+        let has_players = self.world.chunks.save_players(players);
+        self.world.save() && has_players
     }
 
     /// Lets new players in as soon as their data and their place are loaded.
     fn accept_players(&mut self) {
         while let Ok(player) = self.joins.try_recv() {
             self.end_older_session(player.profile.id);
-            self.arriving.push(Arrival {
+            self.remember(&player.profile);
+            let refusal = self.refusal(player.profile.id);
+            let arrival = Arrival {
                 player,
                 saved: None,
-            });
+            };
+            match refusal {
+                Some(reason) => arrival.refuse(reason),
+                None => self.arriving.push(arrival),
+            }
         }
         for mut arrival in std::mem::take(&mut self.arriving) {
             if arrival.saved.is_none() {
@@ -152,7 +191,7 @@ impl Game {
                     Some(Ok(None)) => Some(SavedPlayer::default()),
                     Some(Ok(Some(saved))) => Some(SavedPlayer::from_nbt(saved)),
                     Some(Err(Unusable)) => {
-                        arrival.refuse(INVALID_DATA);
+                        arrival.refuse(Text::translate(INVALID_DATA, []));
                         continue;
                     }
                 };
@@ -171,7 +210,7 @@ impl Game {
                 Request::Waiting | Request::Rejected => self.arriving.push(arrival),
                 // Tries the spawn point next.
                 Request::Failed if saved.place.take().is_some() => self.arriving.push(arrival),
-                Request::Failed => arrival.refuse(NO_PLACE),
+                Request::Failed => arrival.refuse(Text::translate(NO_PLACE, [])),
             }
         }
     }
@@ -186,7 +225,7 @@ impl Game {
         }
         let arriving = &mut self.arriving;
         for older in arriving.extract_if(.., |older| older.player.profile.id == player) {
-            older.refuse(DUPLICATE_LOGIN);
+            older.refuse(Text::translate(DUPLICATE_LOGIN, []));
         }
     }
 
@@ -273,6 +312,7 @@ impl Game {
         self.world.chunks.need(player.view.center(), &self.around);
         let profile = player.profile.clone();
         self.players.insert(id, player);
+        self.show_commands(id);
         self.broadcast(&Clientbound::PlayerInfo {
             profile: &profile,
             game_mode,
@@ -280,8 +320,14 @@ impl Game {
         self.announce_player("multiplayer.player.joined", &profile.name);
     }
 
-    /// Tells the player why the connection ends and removes the player.
+    /// Ends the session because of what the client has done. The reason is a
+    /// translation key.
     fn disconnect(&mut self, id: i32, reason: &'static str) {
+        self.kick(id, Text::translate(reason, []));
+    }
+
+    /// Tells the player why the connection ends and removes the player.
+    fn kick(&mut self, id: i32, reason: Text) {
         if let Some(player) = self.players.get_mut(&id) {
             player.send_message(Outgoing::Disconnect(reason));
             // Fails only if the player is already gone.
@@ -361,7 +407,12 @@ impl Game {
                 return;
             }
             Serverbound::Chat(message) => return self.chat(id, message),
-            Serverbound::ChatCommand(command) => return self.run_command(id, &command),
+            Serverbound::ChatCommand(command) => return self.chat_command(id, &command),
+            Serverbound::Suggest { id, input } => {
+                player.question = Some((id, input));
+                return;
+            }
+            Serverbound::ChangeGameMode(mode) => return self.use_game_mode_key(id, mode),
             Serverbound::Drop { whole_stack } => return self.throw_held(id, whole_stack),
             Serverbound::Click(click) => return self.click(id, &click),
             Serverbound::CloseContainer => return self.close_inventory(id),

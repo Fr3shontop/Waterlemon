@@ -51,7 +51,7 @@ fn messages_without_forbidden_characters() {
         say(&client, message);
         world.game.tick();
         client.receive();
-        assert_eq!(client.reason_to_leave(), Some(ILLEGAL_CHARACTERS));
+        assert!(client.had_to_leave(ILLEGAL_CHARACTERS));
     }
 }
 
@@ -65,26 +65,12 @@ fn too_many_messages_end_the_session() {
         }
         world.ticks(ticks);
         client.receive();
-        client.reason_to_leave()
+        client.had_to_leave(SPAM)
     };
-    assert_eq!(talk(9, 20), None);
+    assert!(!talk(9, 20));
     // One message per second is always possible.
     for _ in 0..30 {
-        assert_eq!(talk(1, 20), None);
+        assert!(!talk(1, 20));
     }
-    assert_eq!(talk(2, 1), Some(SPAM));
-}
-
-#[test]
-fn unknown_commands_are_answered() {
-    let (mut world, _dir) = World::new();
-    let mut clients = [1, 2].map(|number| world.enter(number));
-    clients[0].send(Serverbound::ChatCommand("fly".into()));
-    world.game.tick();
-    let answer = Text::translate("command.unknown.command", []).color("red");
-    let has_answer = clients.each_mut().map(|client| {
-        client.receive();
-        client.find(&Clientbound::Message(&answer)).is_some()
-    });
-    assert_eq!(has_answer, [true, false]);
+    assert!(talk(2, 1));
 }

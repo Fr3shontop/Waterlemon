@@ -38,6 +38,8 @@ pub enum Cause {
     Void,
     /// The entity of another player
     Attack(i32),
+    /// The command `/kill`
+    Kill,
 }
 
 impl Cause {
@@ -47,6 +49,7 @@ impl Cause {
             Self::Fall(_) => "minecraft:fall",
             Self::Void => "minecraft:out_of_world",
             Self::Attack(_) => "minecraft:player_attack",
+            Self::Kill => "minecraft:generic_kill",
         }
     }
 }
@@ -85,13 +88,25 @@ fn pushed(motion: Vec3, direction: Vec3, power: f64, is_on_ground: bool) -> Vec3
 impl Game {
     /// Plays a sound of a player.
     fn player_sound(&mut self, id: i32, name: &str, pitch: f32, except: Option<i32>) {
-        let sound = SOUND_EVENT.id(&format!("minecraft:entity.player.{name}"));
-        if let (Some(sound), Some(player)) = (sound, self.players.get(&id)) {
+        let name = format!("minecraft:entity.player.{name}");
+        self.sound_at(id, &name, 1.0, pitch, except);
+    }
+
+    /// Plays a sound where a player is.
+    pub(super) fn sound_at(
+        &mut self,
+        id: i32,
+        name: &str,
+        volume: f32,
+        pitch: f32,
+        except: Option<i32>,
+    ) {
+        if let (Some(sound), Some(player)) = (SOUND_EVENT.id(name), self.players.get(&id)) {
             let packet = Clientbound::Sound {
                 sound,
                 source: SoundSource::Players,
                 position: player.position.position(),
-                volume: 1.0,
+                volume,
                 pitch,
             };
             self.world.show(player.position.chunk(), except, &packet);
@@ -135,13 +150,18 @@ impl Game {
     pub(super) fn hurt(&mut self, id: i32, cause: Cause, damage: f32) -> Option<Hit> {
         let player = self.players.get_mut(&id)?;
         let is_immortal = matches!(player.game_mode, GameMode::Creative | GameMode::Spectator);
-        if !player.is_active() || is_immortal && !matches!(cause, Cause::Void) {
+        let is_protected = match cause {
+            Cause::Kill => player.health.is_dead(),
+            Cause::Void => !player.is_active(),
+            Cause::Fall(_) | Cause::Attack(_) => !player.is_active() || is_immortal,
+        };
+        if is_protected {
             return None;
         }
         let hit = player.health.hit(damage)?;
         let attacker = match cause {
             Cause::Attack(attacker) => Some(attacker),
-            Cause::Fall(_) | Cause::Void => None,
+            Cause::Fall(_) | Cause::Void | Cause::Kill => None,
         };
         // Armor only helps against other players.
         let lost = if attacker.is_some() {
@@ -193,6 +213,7 @@ impl Game {
             Cause::Fall(_) => Text::translate("death.attack.fall", [name(id)]),
             Cause::Void => Text::translate("death.attack.outOfWorld", [name(id)]),
             Cause::Attack(by) => Text::translate("death.attack.player", [name(id), name(by)]),
+            Cause::Kill => Text::translate("death.attack.genericKill", [name(id)]),
         };
         let Some(player) = self.players.get_mut(&id) else {
             return;
@@ -272,6 +293,7 @@ impl Game {
             entity: id,
             data: &[EntityData::WholeSkin],
         });
+        self.show_commands(id);
     }
 
     /// Lets a player hit an entity with the item in the main hand.

@@ -1680,6 +1680,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "waterlemon-commands"
+version = "0.1.0"
+dependencies = [
+ "uuid",
+ "waterlemon-common",
+ "waterlemon-data",
+ "waterlemon-protocol",
+]
+
+[[package]]
 name = "waterlemon-common"
 version = "0.1.0"
 dependencies = [
@@ -1719,11 +1729,15 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
+ "toml",
  "tracing",
+ "tracing-subscriber",
  "uuid",
+ "waterlemon-commands",
  "waterlemon-common",
  "waterlemon-data",
  "waterlemon-nbt",
+ "waterlemon-permissions",
  "waterlemon-protocol",
  "waterlemon-world",
 ]
@@ -1753,6 +1767,7 @@ dependencies = [
  "waterlemon-common",
  "waterlemon-data",
  "waterlemon-gameplay",
+ "waterlemon-permissions",
  "waterlemon-protocol",
  "waterlemon-world",
 ]
@@ -1800,6 +1815,7 @@ dependencies = [
  "waterlemon-config",
  "waterlemon-gameplay",
  "waterlemon-networking",
+ "waterlemon-permissions",
  "waterlemon-protocol",
  "waterlemon-world",
 ]

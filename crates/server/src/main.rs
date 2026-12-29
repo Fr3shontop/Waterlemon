@@ -1,6 +1,7 @@
 //! The `waterlemon` binary: starts the server and composes its modules.
 
 mod cli;
+mod console;
 
 use std::error::Error;
 use std::io;
@@ -9,13 +10,13 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use tokio::runtime::Runtime;
-use tokio::sync::mpsc::Sender;
 use tracing::{error, info, warn};
 use waterlemon_auth::{DISCOVERY_URL, KeyError, ServerKey, SessionService};
 use waterlemon_common::TARGET_VERSION;
 use waterlemon_config::{Config, ConfigError, LogLevel};
-use waterlemon_gameplay::{GameError, GameThread, NewPlayer};
+use waterlemon_gameplay::{GameError, GameLink, GameThread};
 use waterlemon_networking::{Authentication, BindError, Server, Settings};
+use waterlemon_permissions::{LoadError, Permissions};
 use waterlemon_protocol::play::GameMode;
 use waterlemon_protocol::status::{Players, ServerStatus, Version};
 use waterlemon_world::{Generator, Level, Storage, StorageError};
@@ -27,6 +28,9 @@ const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Used without `--config`.
 const DEFAULT_CONFIG: &str = "server.toml";
 
+/// The roles and bans of players, beside the configuration
+const PLAYERS_FILE: &str = "players.toml";
+
 /// Exit code for invalid usage, as is customary for Unix tools.
 const USAGE_ERROR: u8 = 2;
 
@@ -35,6 +39,8 @@ const USAGE_ERROR: u8 = 2;
 enum ServerError {
     #[error(transparent)]
     Config(#[from] ConfigError),
+    #[error(transparent)]
+    Players(#[from] LoadError),
     #[error("the system does not provide random numbers")]
     Random(#[from] getrandom::Error),
     #[error("cannot open the world")]
@@ -47,6 +53,8 @@ enum ServerError {
     Key(#[from] KeyError),
     #[error(transparent)]
     Bind(#[from] BindError),
+    #[error("cannot start the thread for the console")]
+    Console(#[source] io::Error),
     #[error("cannot listen for Ctrl+C")]
     Signal(#[source] io::Error),
 }
@@ -96,6 +104,7 @@ fn run(config_path: Option<&Path>) -> Result<(), ServerError> {
         info!(%path, "configuration loaded");
     }
 
+    let permissions = Permissions::load(PLAYERS_FILE.into(), config.roles.clone())?;
     let (storage, level) = open_world(&config.world)?;
     let settings = waterlemon_gameplay::Settings {
         view_distance: config.players.view_distance,
@@ -103,10 +112,10 @@ fn run(config_path: Option<&Path>) -> Result<(), ServerError> {
         online_mode: config.network.online_mode,
         game_mode: game_mode(config.players.game_mode),
     };
-    let (game, players) = GameThread::start(storage, level, settings)?;
+    let (game, link) = GameThread::start(storage, level, settings, permissions)?;
     let served = Runtime::new()
         .map_err(ServerError::Runtime)
-        .and_then(|runtime| runtime.block_on(serve(config, players)));
+        .and_then(|runtime| runtime.block_on(serve(config, link)));
     // Saves the world in any case.
     let stopped = game.stop();
     if let (Err(_), Err(error)) = (&served, &stopped) {
@@ -156,8 +165,8 @@ fn authentication(online_mode: bool) -> Result<Authentication, KeyError> {
     }
 }
 
-/// Serves clients until Ctrl+C or the end of the game.
-async fn serve(config: Config, players: Sender<NewPlayer>) -> Result<(), ServerError> {
+/// Serves clients until somebody stops the server or the game ends.
+async fn serve(config: Config, link: GameLink) -> Result<(), ServerError> {
     let status = ServerStatus {
         version: Version {
             name: TARGET_VERSION.name.into(),
@@ -172,16 +181,17 @@ async fn serve(config: Config, players: Sender<NewPlayer>) -> Result<(), ServerE
     let settings = Settings {
         status,
         authentication: authentication(config.network.online_mode)?,
-        game: players.clone(),
+        game: link.players.clone(),
     };
     let server = Server::bind(&config.network.address, settings).await?;
     info!("listening on {}", server.local_address());
+    console::read_commands(link.console).map_err(ServerError::Console)?;
 
     let stop = async {
         let result = tokio::select! {
             result = stop_signal() => result,
-            // Only after a mistake in the server.
-            () = players.closed() => Ok(()),
+            // The command `/stop`, or a mistake in the server.
+            () = link.players.closed() => Ok(()),
         };
         info!("stopping");
         result

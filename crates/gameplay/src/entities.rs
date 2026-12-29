@@ -38,6 +38,8 @@ pub enum Kind {
         stack: Stack,
         /// Ticks until somebody can pick it up.
         pickup_delay: i16,
+        /// The only player who can pick it up, if it is not for everybody
+        owner: Option<Uuid>,
     },
     FallingBlock {
         state: BlockState,
@@ -84,6 +86,7 @@ impl Entity {
         let kind = Kind::Item {
             stack,
             pickup_delay: PICKUP_DELAY,
+            owner: None,
         };
         Self::new(kind, position, motion, random)
     }
@@ -203,6 +206,7 @@ impl World {
         let Kind::Item {
             stack,
             pickup_delay,
+            owner,
         } = &mut item.kind
         else {
             return true;
@@ -218,12 +222,13 @@ impl World {
             let Kind::Item {
                 stack: other_stack,
                 pickup_delay: other_delay,
+                owner: other_owner,
             } = &mut other.kind
             else {
                 continue;
             };
             let count = stack.count.saturating_add(other_stack.count);
-            let is_special = *other_delay == NEVER || other.age == FOREVER;
+            let is_special = *other_delay == NEVER || other.age == FOREVER || owner != other_owner;
             if is_special || !stack.is_same(other_stack) || count > stack.max_count() {
                 continue;
             }
@@ -263,7 +268,7 @@ impl World {
                 return false;
             }
         } else {
-            let highest = DIMENSION.min_y + 16 * DIMENSION.sections as i32;
+            let highest = DIMENSION.top();
             let is_outside = !(DIMENSION.min_y + 1..highest).contains(&pos.y);
             if block.age <= MAX_FALL_TIME && !(is_outside && block.age > MAX_FALL_TIME_OUTSIDE) {
                 return true;
@@ -397,6 +402,10 @@ mod tests {
         let too_many = drop(&mut world, "stick", 50, at(3.2), STILL);
         let other = drop(&mut world, "stone", 3, at(3.5), STILL);
         let distant = drop(&mut world, "stick", 1, at(5.5), STILL);
+        let owned = drop(&mut world, "stick", 1, at(3.5), STILL);
+        if let Kind::Item { owner, .. } = &mut world.entities.get_mut(&owned).expect("it").kind {
+            *owner = Some(Uuid::from_u128(1));
+        }
         if let Kind::Item { pickup_delay, .. } =
             &mut world.entities.get_mut(&small).expect("it").kind
         {
@@ -404,10 +413,11 @@ mod tests {
         }
         ticks(&mut world, 41);
         let left: Vec<_> = world.entities.keys().copied().collect();
-        assert_eq!(left, [large, too_many, other, distant]);
+        assert_eq!(left, [large, too_many, other, distant, owned]);
         let Kind::Item {
             stack,
             pickup_delay,
+            ..
         } = &world.entities[&large].kind
         else {
             panic!("no item");

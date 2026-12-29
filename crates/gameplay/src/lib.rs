@@ -37,13 +37,14 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use tracing::{debug, warn};
 use waterlemon_common::{ChunkPos, GameProfile};
+use waterlemon_permissions::Permissions;
 use waterlemon_protocol::EncodeError;
 use waterlemon_protocol::play::{Clientbound, GameMode, Serverbound};
+use waterlemon_protocol::text::Text;
 use waterlemon_world::{Chunk, Dimension, Level, Storage, StorageError};
 
 use crate::chunk_packet::encode_chunk;
 use crate::game::Game;
-use crate::metrics::TickMetrics;
 
 /// Vanilla has 20 ticks per second as well.
 const TICK: Duration = Duration::from_millis(50);
@@ -53,6 +54,8 @@ const MAX_DELAY: Duration = Duration::from_secs(2);
 const DIMENSION: Dimension = Dimension::OVERWORLD;
 /// Players that wait for the next tick to join.
 const MAX_JOINING: usize = 64;
+/// Commands from the console that wait for the next tick.
+const MAX_WAITING_COMMANDS: usize = 16;
 
 /// Received packets of a player that wait for the next tick. When the queue is
 /// full, the network stops reading from the player.
@@ -93,8 +96,8 @@ pub enum Outgoing {
     /// An encoded packet.
     Packet(Arc<[u8]>),
     Chunks(ChunkBatch),
-    /// Nothing comes after this. The text is a translation key.
-    Disconnect(&'static str),
+    /// Nothing comes after this.
+    Disconnect(Text),
 }
 
 /// Chunks that are not encoded yet, because that takes long.
@@ -135,22 +138,33 @@ pub struct GameThread {
     thread: JoinHandle<Result<(), GameError>>,
 }
 
+/// How the rest of the server talks to the game.
+#[derive(Debug)]
+pub struct GameLink {
+    /// Lets players join. It closes when the game has ended or when somebody
+    /// stops the server with a command.
+    pub players: mpsc::Sender<NewPlayer>,
+    /// Runs commands with all permissions. The answers are in the log.
+    pub console: mpsc::Sender<String>,
+}
+
 impl GameThread {
-    /// Starts the game in an opened world. Players join through the returned
-    /// channel, which closes when the game ends.
+    /// Starts the game in an opened world.
     pub fn start(
         storage: Storage,
         level: Level,
         settings: Settings,
-    ) -> Result<(Self, mpsc::Sender<NewPlayer>), GameError> {
+        permissions: Permissions,
+    ) -> Result<(Self, GameLink), GameError> {
         let (players, joins) = mpsc::channel(MAX_JOINING);
+        let (console, commands) = mpsc::channel(MAX_WAITING_COMMANDS);
         let (running, stop) = channel();
-        let game = Game::new(storage, level, settings, joins);
+        let game = Game::new(storage, level, settings, permissions, joins, commands);
         let thread = thread::Builder::new()
             .name("game".into())
             .spawn(move || run(game, &stop))
             .map_err(GameError::Thread)?;
-        Ok((Self { running, thread }, players))
+        Ok((Self { running, thread }, GameLink { players, console }))
     }
 
     /// Ends the game and waits until the world is saved. Blocks the thread.
@@ -173,13 +187,12 @@ fn run(mut game: Game, stop: &Receiver<Infallible>) -> Result<(), GameError> {
 }
 
 fn run_ticks(game: &mut Game, stop: &Receiver<Infallible>) {
-    let mut metrics = TickMetrics::default();
     let mut next = Instant::now();
     while stop.try_recv() == Err(TryRecvError::Empty) {
         let start = Instant::now();
         game.tick();
         let delay = start.saturating_duration_since(next);
-        if let Some(report) = metrics.add(delay, start.elapsed()) {
+        if let Some(report) = game.metrics.add(delay, start.elapsed()) {
             debug!(
                 average = ?report.average, longest = ?report.longest,
                 longest_delay = ?report.longest_delay, "the ticks of the last minute"

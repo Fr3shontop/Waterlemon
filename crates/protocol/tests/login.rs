@@ -8,7 +8,7 @@ use waterlemon_common::{GameProfile, ProfileProperty};
 use waterlemon_protocol::compression::{self, CompressionError};
 use waterlemon_protocol::encryption::{Decryptor, Encryptor};
 use waterlemon_protocol::login::{Clientbound, Serverbound};
-use waterlemon_protocol::text::Translation;
+use waterlemon_protocol::text::{Text, Translation};
 use waterlemon_protocol::{DecodeError, EncodeError, configuration};
 
 const ID: Uuid = uuid!("069a79f4-44e9-4726-a5be-fca90e38aaf5");
@@ -126,11 +126,7 @@ fn clientbound_packets_match_vanilla() {
 #[test]
 fn configuration_disconnect_matches_vanilla() {
     // NBT encodes the emoji as two surrogates, unlike UTF-8.
-    let packet = configuration::Clientbound::Disconnect(Translation {
-        key: "aż🍉",
-        arguments: &[],
-    })
-    .encode();
+    let packet = configuration::Clientbound::Disconnect(&Text::translate("aż🍉", [])).encode();
 
     assert_eq!(
         hex(&packet.expect("a short reason")),
@@ -144,13 +140,11 @@ fn values_the_client_would_reject_cannot_be_encoded() {
     assert!(login_finished(vec![property("a", "b", None); 17]).is_err());
     assert!(login_finished(vec![property(&"a".repeat(65), "b", None)]).is_err());
     assert!(login_finished(vec![property("a", "b", Some(&"c".repeat(1025)))]).is_err());
+    let too_long = Text::literal("a".repeat(65_536));
     assert!(
-        configuration::Clientbound::Disconnect(Translation {
-            key: &"a".repeat(65_536),
-            arguments: &[]
-        })
-        .encode()
-        .is_err()
+        configuration::Clientbound::Disconnect(&too_long)
+            .encode()
+            .is_err()
     );
 }
 

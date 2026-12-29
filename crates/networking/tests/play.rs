@@ -17,7 +17,11 @@ use client::{Client, Game, SENT_DISTANCE, settings, start};
 // Packet IDs of the Play state.
 const BATCH_FINISHED: u8 = 11;
 const BATCH_START: u8 = 12;
+const SUGGESTIONS: u8 = 15;
+const COMMANDS: u8 = 16;
 const DISCONNECT: u8 = 32;
+/// Here it says what the player may do.
+const ENTITY_EVENT: u8 = 34;
 const FORGET_CHUNK: u8 = 38;
 const GAME_EVENT: u8 = 39;
 const CHUNK: u8 = 46;
@@ -56,7 +60,7 @@ const AT_ANY_MOMENT: [u8; 12] = [
 ];
 
 /// What else a new player gets before the first chunks.
-const WELCOME: [u8; 9] = [
+const WELCOME: [u8; 11] = [
     LOGIN,
     ABILITIES,
     HELD_SLOT,
@@ -64,6 +68,8 @@ const WELCOME: [u8; 9] = [
     SPAWN_POSITION,
     GAME_EVENT,
     CHUNK_CENTER,
+    ENTITY_EVENT,
+    COMMANDS,
     HEALTH,
     INVENTORY,
 ];
@@ -209,6 +215,8 @@ async fn player_gets_the_registries_and_enters_the_world() {
         GAME_EVENT,
         CHUNK_CENTER,
         ENTITY_DATA,
+        ENTITY_EVENT,
+        COMMANDS,
         PLAYER_INFO,
         MESSAGE,
         HEALTH,
@@ -221,10 +229,12 @@ async fn player_gets_the_registries_and_enters_the_world() {
     assert_eq!(position[1], 1);
     assert_eq!(position[2..10], 0.5_f64.to_be_bytes());
     assert_eq!(position[10..18], (-60.0_f64).to_be_bytes());
-    assert!(has(4, "Player_2") && has(10, "Player_1"));
+    assert!(has(4, "Player_2") && has(12, "Player_1"));
     assert_eq!(packets[7], [GAME_EVENT, 13, 0, 0, 0, 0]);
     assert_eq!(packets[8], [CHUNK_CENTER, 0, 0]);
-    assert!(has(11, "multiplayer.player.joined") && has(11, "Player_1"));
+    // Only what everybody may use.
+    assert!(has(11, "help") && !has(11, "gamemode"));
+    assert!(has(13, "multiplayer.player.joined") && has(13, "Player_1"));
     // The player's own chunk comes first.
     assert_eq!(client.batch().await[0], (0, 0));
 }
@@ -370,6 +380,26 @@ async fn unsupported_packets_and_long_mod_messages_are_ignored() {
     client.batch().await;
     client.acknowledge_batch(1.0).await;
     assert_eq!(client.batch().await.len(), 1);
+}
+
+#[tokio::test]
+async fn commands_are_completed_and_run() {
+    let mut client = Client::enter(server().await, "Player_1").await;
+
+    client.send(b"\x0f\x07\x07/help l").await;
+    let expected = b"\x0f\x07\x06\x01\x01\x04list\0";
+    assert_eq!(client.next().await, expected);
+    assert_eq!(expected[0], SUGGESTIONS);
+
+    client.send(b"\x07\x04list").await;
+    loop {
+        let packet = client.receive().await.expect("an answer");
+        let text = String::from_utf8_lossy(&packet);
+        if packet[0] == MESSAGE && text.contains("commands.list.players") {
+            assert!(text.contains("Player_1"));
+            break;
+        }
+    }
 }
 
 #[tokio::test]
