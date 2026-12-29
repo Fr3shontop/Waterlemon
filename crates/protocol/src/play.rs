@@ -4,7 +4,7 @@ mod clientbound;
 mod item;
 mod serverbound;
 
-pub use clientbound::{Clientbound, EntityData, Login, Swing, angle};
+pub use clientbound::{Clientbound, EntityData, Login, SoundSource, Swing, angle};
 pub use item::{ExpectedStack, ItemStack};
 pub use serverbound::{Click, ClickKind, DigAction, Movement, Serverbound, UseOn};
 

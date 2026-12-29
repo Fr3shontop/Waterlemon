@@ -21,6 +21,7 @@ use crate::entities::{Entity, Kind};
 use crate::testing::{stack, state};
 
 mod chat;
+mod combat;
 mod digging;
 mod items;
 mod placing;
@@ -119,6 +120,7 @@ impl World {
         let mut client = self.knock(number);
         client.speed = Some(64.0);
         self.run(&mut client, |client| client.chunks().len() == VISIBLE);
+        client.send(Serverbound::Loaded);
         client
     }
 
@@ -259,6 +261,126 @@ impl Client {
             Some(Outgoing::Disconnect(reason)) => Some(reason),
             _ => None,
         }
+    }
+}
+
+/// Where a client believes an entity to be.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Seen {
+    position: Vec3,
+    yaw: u8,
+    pitch: u8,
+    head: u8,
+}
+
+/// The fields of a packet.
+struct Fields<'a>(&'a [u8]);
+
+impl Fields<'_> {
+    fn bytes<const N: usize>(&mut self) -> [u8; N] {
+        let (bytes, rest) = self.0.split_first_chunk().expect("a complete packet");
+        self.0 = rest;
+        *bytes
+    }
+
+    fn u8(&mut self) -> u8 {
+        self.bytes::<1>()[0]
+    }
+
+    fn var_int(&mut self) -> i32 {
+        let mut value = 0;
+        for shift in (0..32).step_by(7) {
+            let byte = self.u8();
+            value |= i32::from(byte & 0x7F) << shift;
+            if byte & 0x80 == 0 {
+                break;
+            }
+        }
+        value
+    }
+
+    fn position(&mut self) -> Vec3 {
+        let [x, y, z] = [(); 3].map(|()| f64::from_be_bytes(self.bytes()));
+        Vec3::new(x, y, z)
+    }
+
+    /// A movement in steps, from the position that the client knows.
+    fn movement(&mut self, from: Vec3) -> Vec3 {
+        let [x, y, z] = [from.x, from.y, from.z].map(|start| {
+            let step = i16::from_be_bytes(self.bytes());
+            if step == 0 {
+                start
+            } else {
+                ((start * 4096.0 + 0.5).floor() + f64::from(step)) / 4096.0
+            }
+        });
+        Vec3::new(x, y, z)
+    }
+}
+
+impl Client {
+    /// Does with all packets what the official client does.
+    fn picture(&self) -> BTreeMap<i32, Seen> {
+        let mut picture = BTreeMap::new();
+        for message in &self.received {
+            let Outgoing::Packet(packet) = message else {
+                continue;
+            };
+            let mut packet = Fields(packet);
+            let id = packet.u8();
+            match id {
+                // minecraft:add_entity
+                1 => {
+                    let entity = packet.var_int();
+                    let (_uuid, _kind) = (packet.bytes::<16>(), packet.var_int());
+                    let position = packet.position();
+                    let [.., pitch, yaw, head, _] = *packet.0 else {
+                        panic!("a packet that is too short");
+                    };
+                    let seen = Seen {
+                        position,
+                        yaw,
+                        pitch,
+                        head,
+                    };
+                    assert_eq!(picture.insert(entity, seen), None, "{entity} is known");
+                }
+                // minecraft:move_entity_pos, _pos_rot, _rot
+                54 | 55 | 57 => {
+                    let seen = picture.get_mut(&packet.var_int()).expect("known");
+                    let _is_on_ground = packet.u8();
+                    if id != 57 {
+                        seen.position = packet.movement(seen.position);
+                    }
+                    if id != 54 {
+                        (seen.yaw, seen.pitch) = (packet.u8(), packet.u8());
+                    }
+                }
+                // minecraft:entity_position_sync
+                35 => {
+                    let seen = picture.get_mut(&packet.var_int()).expect("known");
+                    assert_eq!(packet.var_int(), 0);
+                    seen.position = packet.position();
+                    let [yaw, pitch] = [(); 2].map(|()| f32::from_be_bytes(packet.bytes()));
+                    let steps = |angle: f32| (angle * 256.0 / 360.0).floor() as i32 as u8;
+                    (seen.yaw, seen.pitch) = (steps(yaw), steps(pitch));
+                }
+                // minecraft:rotate_head
+                85 => {
+                    let seen = picture.get_mut(&packet.var_int()).expect("known");
+                    seen.head = packet.u8();
+                }
+                // minecraft:remove_entities
+                78 => {
+                    for _ in 0..packet.var_int() {
+                        let entity = packet.var_int();
+                        assert!(picture.remove(&entity).is_some(), "{entity} is not known");
+                    }
+                }
+                _ => {}
+            }
+        }
+        picture
     }
 }
 

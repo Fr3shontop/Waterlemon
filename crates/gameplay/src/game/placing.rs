@@ -1,7 +1,7 @@
 //! Clicks on blocks: opening doors and placing new blocks.
 
 use waterlemon_common::{BlockPos, Direction, Vec3};
-use waterlemon_protocol::play::{Clientbound, GameMode, Swing, UseOn};
+use waterlemon_protocol::play::{Clientbound, GameMode, SoundSource, Swing, UseOn};
 use waterlemon_world::BlockState;
 
 use super::Game;
@@ -72,8 +72,9 @@ impl Game {
             return false;
         };
         if self.world.change_block(pos, new) {
-            let sound = Clientbound::BlockSound {
+            let sound = Clientbound::Sound {
                 sound: if is_open { close } else { open },
+                source: SoundSource::Blocks,
                 position: pos.center(),
                 volume: 1.0,
                 pitch: 0.9 + self.world.random.fraction() as f32 * 0.1,
@@ -156,8 +157,9 @@ impl Game {
         }
 
         let facts = state.block_facts();
-        let sound = Clientbound::BlockSound {
+        let sound = Clientbound::Sound {
             sound: facts.place_sound,
+            source: SoundSource::Blocks,
             position: pos.center(),
             volume: (facts.sound_volume + 1.0) / 2.0,
             pitch: facts.sound_pitch * 0.8,

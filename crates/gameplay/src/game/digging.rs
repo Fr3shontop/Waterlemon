@@ -158,13 +158,10 @@ impl Game {
         } else {
             Vec::new()
         };
-        if self.world.break_block(pos, Some(id), drops)
-            && facts.hardness != 0.0
-            && let Some(stack) = hand
-            && let Some(tool) = &stack.facts().tool
-            && !stack.wear(tool.damage_per_block)
-        {
-            *hand = None;
+        let tool = hand.as_ref().and_then(|stack| stack.facts().tool.as_ref());
+        let wear = tool.map_or(0, |tool| tool.damage_per_block);
+        if self.world.break_block(pos, Some(id), drops) && facts.hardness != 0.0 {
+            self.wear(id, 0, wear);
         }
     }
 }

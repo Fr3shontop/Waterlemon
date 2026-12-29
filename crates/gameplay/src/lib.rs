@@ -10,6 +10,7 @@ mod chunks;
 mod drops;
 mod entities;
 mod game;
+mod health;
 #[allow(dead_code)]
 mod inventory;
 #[allow(dead_code)]

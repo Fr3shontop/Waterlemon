@@ -32,6 +32,9 @@ const HELD_SLOT: u8 = 107;
 const TIME: u8 = 115;
 const MESSAGE: u8 = 124;
 const INVENTORY: u8 = 18;
+const HEALTH: u8 = 106;
+/// What a client sends as soon as it shows the world
+const LOADED: u8 = 44;
 
 /// Packets that can come at any moment: the time, messages and everything about
 /// the players in the list and their entities.
@@ -53,7 +56,7 @@ const AT_ANY_MOMENT: [u8; 12] = [
 ];
 
 /// What else a new player gets before the first chunks.
-const WELCOME: [u8; 8] = [
+const WELCOME: [u8; 9] = [
     LOGIN,
     ABILITIES,
     HELD_SLOT,
@@ -61,6 +64,7 @@ const WELCOME: [u8; 8] = [
     SPAWN_POSITION,
     GAME_EVENT,
     CHUNK_CENTER,
+    HEALTH,
     INVENTORY,
 ];
 
@@ -153,6 +157,7 @@ impl Client {
             chunks += client.batch().await.len();
             client.acknowledge_batch(64.0).await;
         }
+        client.send(&[LOADED]).await;
         client
     }
 
@@ -206,6 +211,7 @@ async fn player_gets_the_registries_and_enters_the_world() {
         ENTITY_DATA,
         PLAYER_INFO,
         MESSAGE,
+        HEALTH,
         INVENTORY,
     ];
     assert_eq!(ids, expected);

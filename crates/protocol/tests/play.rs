@@ -14,7 +14,7 @@ use waterlemon_protocol::chunk::{
 use waterlemon_protocol::configuration::{self, KnownPack};
 use waterlemon_protocol::play::{
     self, Click, ClickKind, Clientbound, DigAction, EntityData, ExpectedStack, GameMode, ItemStack,
-    Login, Movement, Serverbound, Swing, UseOn,
+    Login, Movement, Serverbound, SoundSource, Swing, UseOn,
 };
 use waterlemon_protocol::text::{Text, Translation};
 use waterlemon_protocol::{DecodeError, EncodeError};
@@ -540,9 +540,9 @@ fn actions_of_players_are_decoded() {
         ("input sprint", Serverbound::Sneak(false)),
         ("respawn", Serverbound::Respawn),
         ("stats", Serverbound::Ignored),
+        ("loaded", Serverbound::Loaded),
         ("carried_item", Serverbound::HoldSlot(8)),
         ("abilities", Serverbound::Fly(true)),
-        ("loaded", Serverbound::Ignored),
         ("suggestion", Serverbound::Ignored),
         ("pick_item", Serverbound::Ignored),
     ] {
@@ -775,17 +775,26 @@ fn packets_about_blocks_and_entities_match_vanilla() {
         };
         add(name, packet);
     }
-    let sound = Clientbound::BlockSound {
-        sound: 1605,
+    let sound = |sound, source, pitch| Clientbound::Sound {
+        sound,
+        source,
         position,
         volume: 1.0,
-        pitch: 0.8,
+        pitch,
     };
-    add("sound", sound);
+    add("sound", sound(1605, SoundSource::Blocks, 0.8));
+    add("sound of player", sound(1306, SoundSource::Players, 1.0));
+    add("critical", Clientbound::CriticalHit { entity });
+    add("vanish", Clientbound::Vanish { entity });
+    add(
+        "hurt_animation",
+        Clientbound::HurtAnimation { entity, yaw: -90.5 },
+    );
+    add("item_broken", Clientbound::ItemBroken { entity, slot: 4 });
 
     for (name, packet) in packets {
         let mut expected = official(&format!("c {name}")).to_owned();
-        if name == "sound" {
+        if name.starts_with("sound") {
             // The seed is always 0.
             expected.replace_range(expected.len() - 2.., "00");
         }

@@ -22,6 +22,7 @@ const PLAYER_ABILITIES: i32 = 40;
 const PLAYER_ACTION: i32 = 41;
 const PLAYER_COMMAND: i32 = 42;
 const PLAYER_INPUT: i32 = 43;
+const PLAYER_LOADED: i32 = 44;
 const PUNCH: i32 = 46;
 const SET_CARRIED_ITEM: i32 = 54;
 const SET_CREATIVE_MODE_SLOT: i32 = 57;
@@ -82,6 +83,9 @@ pub enum Serverbound {
     Sprint(bool),
     /// `minecraft:player_input`: of the pressed keys only the one for sneaking.
     Sneak(bool),
+    /// `minecraft:player_loaded`: the player sees the world after joining or
+    /// coming back to life.
+    Loaded,
     /// `minecraft:punch`: swing the arm.
     Swing,
     /// `minecraft:set_carried_item`: a slot of the hotbar. Can be too large.
@@ -234,6 +238,7 @@ impl Serverbound {
                 }
             }
             PLAYER_INPUT => Self::Sneak(reader.u8()? & 0x20 != 0),
+            PLAYER_LOADED => Self::Loaded,
             PUNCH => Self::Swing,
             SET_CARRIED_ITEM => Self::HoldSlot(reader.u16()?),
             SET_CREATIVE_MODE_SLOT => Self::CreativeSlot {

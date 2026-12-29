@@ -11,6 +11,7 @@ use crate::text::{Text, Translation};
 use crate::writer::{EncodeError, Writer};
 
 const ADD_ENTITY: i32 = 1;
+const ANIMATE: i32 = 2;
 const BLOCK_CHANGED_ACK: i32 = 4;
 const BLOCK_DESTRUCTION: i32 = 5;
 const BLOCK_UPDATE: i32 = 8;
@@ -25,6 +26,7 @@ const ENTITY_POSITION_SYNC: i32 = 35;
 const FORGET_LEVEL_CHUNK: i32 = 38;
 const GAME_EVENT: i32 = 39;
 const KEEP_ALIVE: i32 = 45;
+const HURT_ANIMATION: i32 = 43;
 const LEVEL_CHUNK_WITH_LIGHT: i32 = 46;
 const LEVEL_EVENT: i32 = 47;
 const LOGIN: i32 = 50;
@@ -69,8 +71,12 @@ const UPDATE_LISTED: u8 = 1 << 3;
 const BLOCK_BROKEN: i32 = 2001;
 /// The entity event of a death.
 const DEATH: u8 = 3;
-/// The ID of the volume control for blocks.
-const SOUND_OF_BLOCKS: i32 = 4;
+const VANISH: u8 = 60;
+/// The entity events of broken items, in the order of the slots of
+/// `minecraft:set_equipment`.
+const BROKEN: [u8; 6] = [47, 48, 52, 51, 50, 49];
+/// The animation of a critical hit.
+const CRITICAL_HIT: u8 = 1;
 const PLAYER_INVENTORY: i32 = 0;
 /// The end of the visible properties of an entity.
 const END_OF_DATA: u8 = 0xFF;
@@ -188,6 +194,16 @@ pub enum Clientbound<'a> {
     },
     /// `minecraft:entity_event`: the entity dies.
     Death { entity: i32 },
+    /// `minecraft:entity_event`: a dead body turns into a cloud.
+    Vanish { entity: i32 },
+    /// `minecraft:hurt_animation`: tilts the screen of a player who is hit. The
+    /// direction is relative to the view.
+    HurtAnimation { entity: i32, yaw: f32 },
+    /// `minecraft:entity_event`: a tool or armor breaks. The slots are the same
+    /// as in [`Self::Equipment`].
+    ItemBroken { entity: i32, slot: u8 },
+    /// `minecraft:animate`: somebody hits the entity in a fall.
+    CriticalHit { entity: i32 },
     /// `minecraft:swing_animation`
     Swing { entity: i32, swing: Swing },
     /// `minecraft:take_item_entity`: an item flies to the one who picked it up.
@@ -222,10 +238,11 @@ pub enum Clientbound<'a> {
     },
     /// `minecraft:level_event`: the sound and particles of a broken block.
     BlockBroken { block: BlockPos, state: u16 },
-    /// `minecraft:sound` of a block
-    BlockSound {
+    /// `minecraft:sound`
+    Sound {
         /// ID in the registry `minecraft:sound_event`.
         sound: u16,
+        source: SoundSource,
         position: Vec3,
         volume: f32,
         pitch: f32,
@@ -288,6 +305,13 @@ pub enum EntityData {
     WholeSkin,
     /// Where a falling block started
     Start(BlockPos),
+}
+
+/// What makes a sound. Clients have one volume for each of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SoundSource {
+    Blocks = 4,
+    Players = 7,
 }
 
 /// The hand that somebody moves.
@@ -495,6 +519,30 @@ impl Clientbound<'_> {
                 writer.u8(DEATH);
                 writer
             }
+            Self::Vanish { entity } => {
+                let mut writer = Writer::new(ENTITY_EVENT);
+                writer.i32(*entity);
+                writer.u8(VANISH);
+                writer
+            }
+            Self::HurtAnimation { entity, yaw } => {
+                let mut writer = Writer::new(HURT_ANIMATION);
+                writer.var_int(*entity);
+                writer.f32(*yaw);
+                writer
+            }
+            Self::ItemBroken { entity, slot } => {
+                let mut writer = Writer::new(ENTITY_EVENT);
+                writer.i32(*entity);
+                writer.u8(BROKEN[usize::from(*slot) % BROKEN.len()]);
+                writer
+            }
+            Self::CriticalHit { entity } => {
+                let mut writer = Writer::new(ANIMATE);
+                writer.var_int(*entity);
+                writer.u8(CRITICAL_HIT);
+                writer
+            }
             Self::Swing { entity, swing } => {
                 let mut writer = Writer::new(SWING_ANIMATION);
                 writer.var_int(*entity);
@@ -573,15 +621,16 @@ impl Clientbound<'_> {
                 writer.bool(false);
                 writer
             }
-            Self::BlockSound {
+            Self::Sound {
                 sound,
+                source,
                 position,
                 volume,
                 pitch,
             } => {
                 let mut writer = Writer::new(SOUND);
                 writer.var_int(i32::from(*sound) + 1);
-                writer.var_int(SOUND_OF_BLOCKS);
+                writer.var_int(*source as i32);
                 for value in [position.x, position.y, position.z] {
                     writer.i32((value * 8.0) as i32);
                 }

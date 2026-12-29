@@ -134,14 +134,20 @@ impl Inventory {
         &self.slots[ARMOR]
     }
 
-    pub fn armor_mut(&mut self) -> &mut [Option<Stack>] {
-        &mut self.slots[ARMOR]
+    /// Both hands and the armor from the feet to the head
+    fn equipment_slots(&self) -> [usize; 6] {
+        [self.hand_slot(false), OFF_HAND, 8, 7, 6, 5]
     }
 
     /// What others see: both hands and the armor from the feet to the head.
     pub fn equipment(&self) -> [Option<ItemStack>; 6] {
-        let slots = [self.hand_slot(false), OFF_HAND, 8, 7, 6, 5];
-        slots.map(|slot| self.view(slot))
+        self.equipment_slots().map(|slot| self.view(slot))
+    }
+
+    /// One of the places of [`Self::equipment`].
+    pub fn equipment_mut(&mut self, slot: u8) -> Option<&mut Option<Stack>> {
+        let slot = *self.equipment_slots().get(usize::from(slot))?;
+        self.slots.get_mut(slot)
     }
 
     fn view(&self, slot: usize) -> Option<ItemStack> {

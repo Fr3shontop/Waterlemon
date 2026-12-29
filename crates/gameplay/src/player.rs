@@ -10,6 +10,7 @@ use waterlemon_data::Aabb;
 use waterlemon_protocol::play::{Clientbound, GameMode, Serverbound};
 
 use crate::game::Digging;
+use crate::health::Health;
 use crate::inventory::{Inventory, ShownInventory};
 use crate::movement::{PlayerPosition, SNEAKING_HEIGHT, WIDTH};
 use crate::view::ChunkView;
@@ -36,6 +37,19 @@ pub struct Player {
     pub game_mode: GameMode,
     pub is_sneaking: bool,
     pub is_sprinting: bool,
+    pub is_flying: bool,
+    pub health: Health,
+    /// The player is dead and waits for the chunk with the spawn point.
+    pub is_respawning: bool,
+    /// The health that the client knows
+    shown_health: Option<f32>,
+    /// Ticks until the player takes part even if the client does not say that
+    /// it shows the world
+    loading: u8,
+    /// Ticks since the arm has moved
+    pub since_swing: u16,
+    /// The item in the main hand one tick ago
+    last_held: Option<u16>,
     pub inventory: Inventory,
     /// What the client knows of the inventory
     pub shown: ShownInventory,
@@ -53,6 +67,11 @@ pub struct Player {
     /// result.
     pub handled_action: Option<i32>,
 }
+
+/// Clients that do not report that they show the world get so much time.
+const MAX_LOADING_TICKS: u8 = 60;
+/// Nobody gets hungry yet.
+const FOOD: u8 = 20;
 
 /// Counts how often a player does something and forgets one time per second.
 #[derive(Debug, Default)]
@@ -93,6 +112,13 @@ impl Player {
             game_mode,
             is_sneaking: false,
             is_sprinting: false,
+            is_flying: false,
+            health: Health::default(),
+            is_respawning: false,
+            shown_health: None,
+            loading: MAX_LOADING_TICKS,
+            since_swing: 0,
+            last_held: None,
             inventory: Inventory::default(),
             shown: ShownInventory::default(),
             seen: HashSet::new(),
@@ -118,6 +144,44 @@ impl Player {
         self.position.position() + Vec3::new(0.0, height, 0.0)
     }
 
+    /// Whether the player is alive and the client shows the world.
+    pub fn is_active(&self) -> bool {
+        self.loading == 0 && !self.health.is_dead()
+    }
+
+    /// Protects the player until the client shows the world.
+    pub fn wait_for_client(&mut self) {
+        self.loading = MAX_LOADING_TICKS;
+        self.shown_health = None;
+    }
+
+    pub fn has_loaded(&mut self) {
+        self.loading = 0;
+    }
+
+    /// The strength of a hit now, at most 1. It takes some time after every
+    /// movement of the arm, depending on the weapon.
+    pub fn strength(&self) -> f32 {
+        let held = self.inventory.hand(false);
+        let speed = 4.0 + held.map_or(0.0, |stack| stack.facts().attack_speed);
+        ((f32::from(self.since_swing) + 0.5) * speed / 20.0).min(1.0)
+    }
+
+    /// Must be called once per tick.
+    pub fn tick(&mut self) {
+        self.creative_throws.tick();
+        self.messages.tick();
+        self.position.tick();
+        self.health.tick();
+        self.loading = self.loading.saturating_sub(1);
+        self.since_swing = self.since_swing.saturating_add(1);
+        let held = self.inventory.hand(false).map(|stack| stack.item);
+        if held != self.last_held {
+            self.last_held = held;
+            self.since_swing = 0;
+        }
+    }
+
     /// Whether the player may break and place blocks.
     pub fn can_build(&self) -> bool {
         matches!(self.game_mode, GameMode::Survival | GameMode::Creative)
@@ -137,6 +201,15 @@ impl Player {
         };
         let limit: f64 = reach + REACH_TOLERANCE;
         physics::distance_squared(&block, self.eyes()) < limit * limit
+    }
+
+    /// Sends the health if it has changed.
+    pub fn show_health(&mut self) {
+        let health = self.health.points();
+        if self.shown_health != Some(health) {
+            self.shown_health = Some(health);
+            self.send(&Clientbound::Health { health, food: FOOD });
+        }
     }
 
     /// Sends what has changed in the inventory.

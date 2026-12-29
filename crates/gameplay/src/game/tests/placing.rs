@@ -1,4 +1,4 @@
-use waterlemon_protocol::play::Swing;
+use waterlemon_protocol::play::{SoundSource, Swing};
 
 use super::*;
 
@@ -101,8 +101,9 @@ fn others_see_and_hear_the_new_block() {
         state: BlockState::STONE.id(),
     };
     let facts = BlockState::STONE.block_facts();
-    let sound = Clientbound::BlockSound {
+    let sound = Clientbound::Sound {
         sound: facts.place_sound,
+        source: SoundSource::Blocks,
         position: PLACE.center(),
         volume: 1.0,
         pitch: 0.8,

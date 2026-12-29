@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 use waterlemon_common::{BlockPos, ChunkPos, Rotation, Vec3};
 use waterlemon_data::Aabb;
 use waterlemon_protocol::play::{Clientbound, GameMode, Movement};
-use waterlemon_world::ChunkMap;
+use waterlemon_world::{BlockState, ChunkMap};
 
 use crate::blocks::SCAFFOLDING;
 use crate::physics::{self, Liquid};
@@ -32,6 +32,9 @@ const STEP_HEIGHT: f64 = 0.6;
 const MAX_DEVIATION: (f64, f64) = (0.25, 0.5);
 /// How many ticks a player may stay in the air without falling
 const MAX_FLOATING_TICKS: u8 = 80;
+/// The upward speed at the start of a jump
+const JUMP_SPEED: f64 = 0.42;
+const POWDER_SNOW: BlockState = BlockState::named("minecraft:powder_snow");
 
 /// Blocks that catch everyone who falls through them, e.g. ladders.
 static SAFE_BLOCKS: LazyLock<&[u16]> =
@@ -66,6 +69,8 @@ pub struct PlayerPosition {
     /// The player is in the air and does not fall.
     is_floating: bool,
     floating_ticks: u8,
+    /// What is left of the upward speed of a jump
+    lift: f64,
 }
 
 /// The box of a player in which the server allows no blocks.
@@ -101,6 +106,7 @@ impl PlayerPosition {
             way_left: MAX_WAY,
             is_floating: false,
             floating_ticks: 0,
+            lift: 0.0,
         }
     }
 
@@ -223,36 +229,69 @@ impl PlayerPosition {
     /// Finds out what is below the player after a movement.
     fn fall(&mut self, map: &ChunkMap, up: f64, game_mode: GameMode) -> Step {
         let body = physics::body(self.position, WIDTH, SNEAKING_HEIGHT);
+        let was_on_ground = self.is_on_ground;
         self.is_on_ground = physics::is_on_ground(map, &body);
         if up > 0.0 {
             self.fallen = 0.0;
+            if was_on_ground && !self.is_on_ground {
+                self.lift = JUMP_SPEED;
+            }
         } else {
             self.fallen -= up;
         }
-        let is_safe = matches!(game_mode, GameMode::Creative | GameMode::Spectator);
+        let can_fly = matches!(game_mode, GameMode::Creative | GameMode::Spectator);
         let is_caught = physics::depth(map, &body, Liquid::Water) > 0.0
             || physics::blocks_in(map, &body)
-                .any(|(_, state)| SAFE_BLOCKS.contains(&state.block_id()));
-        if is_safe || is_caught {
+                .map(|(_, state)| state.block_id())
+                .any(|block| SAFE_BLOCKS.contains(&block) || block == POWDER_SNOW.block_id());
+        if is_caught {
             self.fallen = 0.0;
         }
         // Everything next to the player can be what they stand on.
         let mut around = physics::grown(&body, Vec3::new(0.0625, 0.0625, 0.0625));
         around.min[1] -= 0.55;
-        self.is_floating = !is_safe
+        self.is_floating = !can_fly
             && up >= -0.03125
             && physics::blocks_in(map, &around).all(|(_, state)| state.is_air());
         if self.is_on_ground {
             let fallen = std::mem::take(&mut self.fallen);
-            if fallen > 0.0 {
+            if fallen > 0.0 && !can_fly {
                 return Step::Landed(fallen);
             }
         }
         Step::Done
     }
 
+    /// Forgets the current fall, e.g. because the player flies.
+    pub fn stop_falling(&mut self) {
+        self.fallen = 0.0;
+    }
+
+    pub fn is_falling(&self) -> bool {
+        self.fallen > 0.0
+    }
+
+    /// The speed that the server knows. Clients move on their own, so it is only
+    /// what is left of a jump.
+    pub fn motion(&self) -> Vec3 {
+        Vec3::new(0.0, self.lift, 0.0)
+    }
+
+    /// Moves the player to any other place. The client must confirm the packet.
+    pub fn place(&mut self, position: Vec3, rotation: Rotation) -> Clientbound<'static> {
+        *self = Self {
+            teleport_id: self.teleport_id,
+            ..Self::new(position, rotation)
+        };
+        self.teleport()
+    }
+
     /// Must be called once per tick.
     pub fn tick(&mut self) {
+        self.lift *= 0.98;
+        if self.lift < 0.003 {
+            self.lift = 0.0;
+        }
         self.way_left = (self.way_left + MAX_STEP).min(MAX_WAY);
         self.floating_ticks = if self.is_floating {
             self.floating_ticks.saturating_add(1)

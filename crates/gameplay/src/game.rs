@@ -1,6 +1,7 @@
 //! What happens in every tick.
 
 mod chat;
+mod combat;
 mod digging;
 mod items;
 mod placing;
@@ -16,12 +17,14 @@ use waterlemon_protocol::play::{Clientbound, EntityData, GameMode, Login, Server
 use waterlemon_world::{Chunk, Generator, HeightMap, Level, Storage, StorageError};
 
 use crate::chunks::{Chunks, Request};
+use crate::entities::VOID_DEPTH;
 use crate::movement::{InvalidMovement, PlayerPosition, Step};
 use crate::player::{Player, encode};
 use crate::tracking::Tracked;
 use crate::view::{at_offset, nearest_first};
 use crate::world::World;
 use crate::{ChunkBatch, DIMENSION, MAX_WAITING_PACKETS, NewPlayer, Outgoing, Settings};
+use combat::Cause;
 pub use digging::Digging;
 
 /// The client counts the time by itself, this only corrects it.
@@ -31,6 +34,7 @@ const TIME_INTERVAL: i64 = 20;
 const SAVE_INTERVAL: i64 = 1200;
 
 const INVALID_MOVEMENT: &str = "multiplayer.disconnect.invalid_player_movement";
+const VOID_DAMAGE: f32 = 4.0;
 const FLYING: &str = "multiplayer.disconnect.flying";
 const DUPLICATE_LOGIN: &str = "multiplayer.disconnect.duplicate_login";
 
@@ -100,59 +104,62 @@ impl Game {
         self.world.chunks.close(&self.world.level)
     }
 
-    /// Lets the waiting players in as soon as they have a place to stand on.
+    /// Keeps the chunk with the spawn point for somebody who waits for it.
+    fn need_spawn(&mut self) {
+        let spawn = self.world.level.spawn.into();
+        self.world.chunks.need(spawn, &[HERE]);
+    }
+
+    fn release_spawn(&mut self) {
+        let spawn = self.world.level.spawn.into();
+        self.world.chunks.release(spawn, &[HERE]);
+    }
+
+    /// Lets new and dead players in as soon as they have a place to stand on.
     fn accept_players(&mut self) {
         while let Ok(player) = self.joins.try_recv() {
-            self.world
-                .chunks
-                .need(self.world.level.spawn.into(), &[HERE]);
+            self.need_spawn();
             self.arriving.push(player);
         }
-        if self.arriving.is_empty() {
+        let players = self.players.iter();
+        let dead: Vec<_> = players
+            .filter_map(|(id, player)| player.is_respawning.then_some(*id))
+            .collect();
+        if self.arriving.is_empty() && dead.is_empty() {
             return;
         }
-        let spawn = ChunkPos::from(self.world.level.spawn);
-        let state = self.world.chunks.request(spawn);
+        let state = self.world.chunks.request(self.world.level.spawn.into());
         if matches!(state, Request::Waiting | Request::Rejected) {
             return;
         }
-        let chunk = self.world.chunks.map.get(spawn).map(|(chunk, _)| chunk);
-        let place = chunk.map_or(self.world.level.spawn, |chunk| {
-            place_to_stand(chunk, self.world.level.spawn)
-        });
         for player in std::mem::take(&mut self.arriving) {
-            self.add_player(player, place);
-            self.world.chunks.release(spawn, &[HERE]);
+            self.add_player(player);
+            self.release_spawn();
+        }
+        // One of them may just have been replaced by a new session.
+        for id in dead {
+            if self.players.contains_key(&id) {
+                self.respawn(id);
+                self.release_spawn();
+            }
         }
     }
 
-    fn add_player(&mut self, new: NewPlayer, place: BlockPos) {
-        // The network has already told the older session to end.
-        let older = self
-            .players
-            .iter()
-            .find_map(|(id, player)| (player.profile.id == new.profile.id).then_some(*id));
-        if let Some(id) = older {
-            self.disconnect(id, DUPLICATE_LOGIN);
-        }
-
-        let id = self.world.next_id();
-        let position = Vec3 {
+    /// The place for new and for dead players
+    fn start_position(&self) -> Vec3 {
+        let spawn = self.world.level.spawn;
+        let chunk = self.world.chunks.map.get(spawn.into());
+        let place = chunk.map_or(spawn, |(chunk, _)| place_to_stand(chunk, spawn));
+        Vec3 {
             x: f64::from(place.x) + 0.5,
             y: place.y.into(),
             z: f64::from(place.z) + 0.5,
-        };
-        let rotation = Rotation {
-            yaw: 0.0,
-            pitch: 0.0,
-        };
-        let position = PlayerPosition::new(position, rotation);
-        let game_mode = self.settings.game_mode;
-        let mut player = Player::new(new, position, self.sent_radius, game_mode);
-        let GameProfile { name, id: uuid, .. } = &player.profile;
-        info!(player = name, id = %uuid, "joined");
+        }
+    }
 
-        player.send(&Clientbound::Login(&Login {
+    /// The world as a client gets it when a life starts.
+    fn login(&self, id: i32, game_mode: GameMode) -> Login<'static> {
+        Login {
             player_id: id,
             dimension: DIMENSION.name,
             dimension_type: DIMENSION.type_id,
@@ -165,7 +172,27 @@ impl Game {
             portal_cooldown: 0,
             sea_level: self.world.level.generator.sea_level(),
             online_mode: self.settings.online_mode,
-        }));
+        }
+    }
+
+    fn add_player(&mut self, new: NewPlayer) {
+        // The network has already told the older session to end.
+        let older = self
+            .players
+            .iter()
+            .find_map(|(id, player)| (player.profile.id == new.profile.id).then_some(*id));
+        if let Some(id) = older {
+            self.disconnect(id, DUPLICATE_LOGIN);
+        }
+
+        let id = self.world.next_id();
+        let position = PlayerPosition::new(self.start_position(), Rotation::default());
+        let game_mode = self.settings.game_mode;
+        let mut player = Player::new(new, position, self.sent_radius, game_mode);
+        let GameProfile { name, id: uuid, .. } = &player.profile;
+        info!(player = name, id = %uuid, "joined");
+
+        player.send(&Clientbound::Login(&self.login(id, game_mode)));
         player.send(&Clientbound::Abilities {
             game_mode,
             is_flying: false,
@@ -213,6 +240,9 @@ impl Game {
     fn remove_player(&mut self, id: i32) {
         self.stop_digging(id);
         if let Some(player) = self.players.remove(&id) {
+            if player.is_respawning {
+                self.release_spawn();
+            }
             self.world
                 .chunks
                 .release(player.view.center(), &self.around);
@@ -242,6 +272,19 @@ impl Game {
         let Some(player) = self.players.get_mut(&id) else {
             return;
         };
+        let needs_life = matches!(
+            packet,
+            Serverbound::Move(_)
+                | Serverbound::Attack { .. }
+                | Serverbound::Dig { .. }
+                | Serverbound::UseOn(_)
+                | Serverbound::Drop { .. }
+                | Serverbound::SwapHands
+                | Serverbound::Swing
+        );
+        if needs_life && !player.is_active() {
+            return;
+        }
         let map = &self.world.chunks.map;
         let game_mode = player.game_mode;
         let moved = match packet {
@@ -258,6 +301,13 @@ impl Game {
                 sequence,
             } => return self.dig(id, action, block, sequence),
             Serverbound::UseOn(action) => return self.use_on(id, action),
+            Serverbound::Attack { entity } => return self.attack(id, entity),
+            Serverbound::Respawn => return self.ask_for_respawn(id),
+            Serverbound::Loaded => return player.has_loaded(),
+            Serverbound::Fly(is_flying) => {
+                player.is_flying = is_flying && game_mode == GameMode::Creative;
+                return;
+            }
             Serverbound::Chat(message) => return self.chat(id, message),
             Serverbound::ChatCommand(command) => return self.run_command(id, &command),
             Serverbound::Drop { whole_stack } => return self.throw_held(id, whole_stack),
@@ -289,7 +339,8 @@ impl Game {
             _ => return,
         };
         match moved {
-            Ok(Step::Done | Step::Landed(_)) => {}
+            Ok(Step::Done) => {}
+            Ok(Step::Landed(height)) => self.land(id, height),
             Ok(Step::Rejected) => {
                 let teleport = player.position.teleport();
                 player.send(&teleport);
@@ -298,6 +349,26 @@ impl Game {
                 self.disconnect(id, INVALID_MOVEMENT);
                 return;
             }
+        }
+        self.follow(id);
+    }
+
+    /// Puts a player somewhere else.
+    fn teleport(&mut self, id: i32, position: Vec3, rotation: Rotation) {
+        if let Some(player) = self.players.get_mut(&id) {
+            let packet = player.position.place(position, rotation);
+            player.send(&packet);
+            self.follow(id);
+        }
+    }
+
+    /// Moves the view with the player.
+    fn follow(&mut self, id: i32) {
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
+        if player.is_flying {
+            player.position.stop_falling();
         }
         let (from, to) = (player.view.center(), player.position.chunk());
         if from != to {
@@ -316,11 +387,20 @@ impl Game {
         for id in ids {
             self.keep_digging(id);
             self.pick_up(id);
+            let Some(player) = self.players.get(&id) else {
+                continue;
+            };
+            if player.position.position().y < f64::from(DIMENSION.min_y) - VOID_DEPTH {
+                self.hurt(id, Cause::Void, VOID_DAMAGE);
+            }
             if let Some(player) = self.players.get_mut(&id) {
-                player.creative_throws.tick();
-                player.messages.tick();
-                player.position.tick();
-                if player.position.floats_too_long() {
+                let was_gone = player.health.is_gone();
+                player.tick();
+                if player.health.is_gone() && !was_gone {
+                    let packet = Clientbound::Vanish { entity: id };
+                    self.world.show(player.position.chunk(), None, &packet);
+                }
+                if player.is_active() && player.position.floats_too_long() {
                     self.disconnect(id, FLYING);
                 }
             }
@@ -329,7 +409,8 @@ impl Game {
 
     /// Moves an arm of a player for everybody else.
     fn swing(&mut self, id: i32, swing: Swing) {
-        if let Some(player) = self.players.get(&id) {
+        if let Some(player) = self.players.get_mut(&id) {
+            player.since_swing = 0;
             let packet = Clientbound::Swing { entity: id, swing };
             self.world.show(player.position.chunk(), Some(id), &packet);
         }
@@ -360,6 +441,7 @@ impl Game {
             if let Some(sequence) = player.handled_action.take() {
                 player.send(&Clientbound::AcknowledgeChanges { sequence });
             }
+            player.show_health();
             player.show_inventory();
         }
     }
@@ -368,6 +450,7 @@ impl Game {
     fn track_entities(&mut self) {
         let players = self.players.iter();
         let mut looks: Vec<_> = players
+            .filter(|(_, player)| !player.health.is_gone())
             .map(|(id, player)| (*id, player.look(), false))
             .collect();
         for (id, entity) in &mut self.world.entities {

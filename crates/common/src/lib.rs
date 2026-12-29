@@ -97,7 +97,7 @@ impl Mul<f64> for Vec3 {
 }
 
 /// Where an entity looks, in degrees.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Rotation {
     /// 0 is south, 90 is west.
     pub yaw: f32,

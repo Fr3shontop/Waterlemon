@@ -30,13 +30,37 @@ impl Game {
         let (turn, speed) = (random.fraction() * TAU, random.fraction() * 0.02);
         let lift = (random.fraction() - random.fraction()) * 0.1 + 0.1;
         let noise = Vec3::new(turn.cos() * speed, lift, turn.sin() * speed);
-        let kind = Kind::Item {
-            stack,
-            pickup_delay: PICKUP_DELAY,
+        self.drop_from(id, stack, direction * 0.3 + noise);
+    }
+
+    /// Lets a stack fly away from a player.
+    pub(super) fn drop_from(&mut self, id: i32, stack: Stack, motion: Vec3) {
+        if let Some(player) = self.players.get(&id) {
+            let kind = Kind::Item {
+                stack,
+                pickup_delay: PICKUP_DELAY,
+            };
+            let start = player.eyes() - Vec3::new(0.0, 0.3, 0.0);
+            let entity = Entity::new(kind, start, motion, &mut self.world.random);
+            self.world.spawn(entity);
+        }
+    }
+
+    /// Wears an item in one of the slots of `minecraft:set_equipment`.
+    pub(super) fn wear(&mut self, id: i32, slot: u8, amount: u16) {
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
         };
-        let start = player.eyes() - Vec3::new(0.0, 0.3, 0.0);
-        let entity = Entity::new(kind, start, direction * 0.3 + noise, random);
-        self.world.spawn(entity);
+        if amount == 0 || player.game_mode == GameMode::Creative {
+            return;
+        }
+        if let Some(place) = player.inventory.equipment_mut(slot)
+            && place.as_mut().is_some_and(|stack| !stack.wear(amount))
+        {
+            *place = None;
+            let packet = Clientbound::ItemBroken { entity: id, slot };
+            self.world.show(player.position.chunk(), None, &packet);
+        }
     }
 
     /// Throws one item from the main hand or all of them.
@@ -62,7 +86,7 @@ impl Game {
         if click.container != OWN_INVENTORY {
             return;
         }
-        if player.game_mode == GameMode::Spectator {
+        if player.game_mode == GameMode::Spectator || player.health.is_dead() {
             player.shown.forget();
             return;
         }
@@ -109,7 +133,7 @@ impl Game {
         let Some(player) = self.players.get_mut(&id) else {
             return;
         };
-        if player.game_mode == GameMode::Spectator {
+        if player.game_mode == GameMode::Spectator || player.health.is_dead() {
             return;
         }
         let reach = physics::grown(&player.body(), REACH);

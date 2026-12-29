@@ -96,6 +96,7 @@ impl Player {
                 },
                 EntityData::Pose { is_sneaking },
                 EntityData::WholeSkin,
+                EntityData::Health(self.health.points()),
             ],
             equipment: self.inventory.equipment(),
             is_spectator,
