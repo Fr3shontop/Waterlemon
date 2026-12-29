@@ -1,10 +1,12 @@
-//! Loading the chunks that players need, unloading and saving the others.
+//! What the game needs from the storage: chunks and the data of players.
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 
+use uuid::Uuid;
 use waterlemon_common::ChunkPos;
-use waterlemon_world::{Chunk, ChunkMap, Level, Storage, StorageError};
+use waterlemon_nbt::Compound;
+use waterlemon_world::{ChunkMap, Level, Storage, StorageError, Unsaved, Unusable};
 
 use crate::view::at_offset;
 
@@ -30,6 +32,10 @@ pub struct Chunks {
     requested: HashSet<ChunkPos>,
     /// Chunks that could not be loaded, with the tick of the next attempt.
     failed: HashMap<ChunkPos, i64>,
+    /// Players who are requested, `None` until they are loaded.
+    loaded_players: HashMap<Uuid, Option<Result<Option<Compound>, Unusable>>>,
+    /// Players for whom the storage had no room, usually none.
+    unsaved_players: HashMap<Uuid, Compound>,
     now: i64,
 }
 
@@ -53,6 +59,8 @@ impl Chunks {
             unused: HashMap::new(),
             requested: HashSet::new(),
             failed: HashMap::new(),
+            loaded_players: HashMap::new(),
+            unsaved_players: HashMap::new(),
             now: 0,
         }
     }
@@ -100,10 +108,11 @@ impl Chunks {
         Request::Waiting
     }
 
-    /// Takes the chunks that are ready and unloads those that nobody needed for
-    /// some time. `time` is the age of the world.
-    pub fn tick(&mut self, time: i64) {
+    /// Takes in the chunks that are ready. Returns the entities that were saved
+    /// in them. Must be called once per tick.
+    pub fn take_loaded(&mut self) -> Vec<(ChunkPos, Vec<Compound>)> {
         self.now += 1;
+        let mut entities = Vec::new();
         for _ in 0..MAX_NEW_CHUNKS {
             let Some(loaded) = self.storage.loaded() else {
                 break;
@@ -115,53 +124,92 @@ impl Chunks {
                 continue;
             };
             self.map.insert(pos, chunk, loaded.is_new);
+            if !loaded.entities.is_empty() {
+                entities.push((pos, loaded.entities));
+            }
             if !self.needed.contains_key(&pos) {
                 self.unused.insert(pos, self.now);
             }
         }
-        if self.now % UNLOAD_INTERVAL == 0 {
-            self.unload(time);
-            self.failed.retain(|_, time| *time > self.now);
+        if !self.unsaved_players.is_empty() {
+            self.save_players([]);
         }
+        entities
     }
 
-    fn unload(&mut self, time: i64) {
-        let old: Vec<_> = self
-            .unused
-            .iter()
+    /// Returns the chunks that nobody has needed for some time.
+    pub fn unused(&mut self) -> HashSet<ChunkPos> {
+        if self.now % UNLOAD_INTERVAL != 0 {
+            return HashSet::new();
+        }
+        self.failed.retain(|_, time| *time > self.now);
+        let unused = self.unused.iter();
+        unused
             .filter(|(_, since)| self.now - **since >= UNLOAD_DELAY)
             .map(|(pos, _)| *pos)
-            .collect();
-        self.save(|pos| old.contains(&pos), time);
-        for pos in old {
-            // Some may have to wait until the storage has room for them.
-            if !self.map.is_unsaved(pos) {
-                self.map.remove(pos);
-                self.unused.remove(&pos);
+            .collect()
+    }
+
+    pub fn unload(&mut self, pos: ChunkPos) {
+        self.map.remove(pos);
+        self.unused.remove(&pos);
+    }
+
+    /// Returns the data of a player as soon as it is loaded, `None` in it for a
+    /// new player. Has to be called again until then.
+    pub fn player(&mut self, id: Uuid) -> Option<Result<Option<Compound>, Unusable>> {
+        // This is newer than the file.
+        if let Some(data) = self.unsaved_players.get(&id) {
+            return Some(Ok(Some(data.clone())));
+        }
+        while let Some(loaded) = self.storage.loaded_player() {
+            self.loaded_players.insert(loaded.id, Some(loaded.data));
+        }
+        match self.loaded_players.entry(id) {
+            Entry::Occupied(entry) if entry.get().is_some() => entry.remove(),
+            Entry::Occupied(_) => None,
+            Entry::Vacant(entry) => {
+                if self.storage.load_player(id) {
+                    entry.insert(None);
+                }
+                None
             }
         }
     }
 
-    /// Asks the storage to save all changed chunks.
-    pub fn save_all(&mut self, level: &Level) {
-        self.save(|_| true, level.time);
+    /// Asks the storage to save players. Those for which it has no room are
+    /// saved later.
+    pub fn save_players(&mut self, players: impl IntoIterator<Item = (Uuid, Compound)>) {
+        self.unsaved_players.extend(players);
+        let players = std::mem::take(&mut self.unsaved_players).into_iter();
+        let players = players.map(|(id, data)| Unsaved::Player(id, data));
+        for rejected in self.storage.save(players.collect(), 0) {
+            if let Unsaved::Player(id, data) = rejected {
+                self.unsaved_players.insert(id, data);
+            }
+        }
+    }
+
+    /// Asks the storage to save something. `time` is the age of the world.
+    /// Returns that for which it has no room.
+    pub fn save(&self, unsaved: Vec<Unsaved>, time: i64) -> Vec<Unsaved> {
+        self.storage.save(unsaved, time)
+    }
+
+    pub fn save_level(&self, level: &Level) {
         self.storage.save_level(level);
     }
 
-    fn save(&mut self, is_wanted: impl Fn(ChunkPos) -> bool, time: i64) {
-        let unsaved = self.map.unsaved();
-        let chunks: Vec<_> = unsaved.filter(|(pos, _)| is_wanted(*pos)).collect();
-        for (pos, _) in &chunks {
-            self.map.set_unsaved(*pos, false);
-        }
-        for (pos, _) in self.storage.save(chunks, time) {
-            self.map.set_unsaved(pos, true);
-        }
-    }
-
     /// Saves everything and waits until it is on the disk.
-    pub fn close(self, level: &Level) -> Result<(), StorageError> {
-        let unsaved: Vec<(ChunkPos, Arc<Chunk>)> = self.map.unsaved().collect();
+    pub fn close(
+        mut self,
+        mut unsaved: Vec<Unsaved>,
+        players: Vec<(Uuid, Compound)>,
+        level: &Level,
+    ) -> Result<(), StorageError> {
+        self.unsaved_players.extend(players);
+        let players = self.unsaved_players.into_iter();
+        unsaved.extend(players.map(|(id, data)| Unsaved::Player(id, data)));
         self.storage.close(unsaved, level)
     }
 }
@@ -172,6 +220,8 @@ mod tests {
     use std::thread::sleep;
     use std::time::Duration;
 
+    use waterlemon_common::TARGET_VERSION;
+    use waterlemon_nbt::Tag;
     use waterlemon_world::Generator;
 
     use super::*;
@@ -191,7 +241,7 @@ mod tests {
         // Most of them are ready before the first tick.
         sleep(Duration::from_millis(800));
         for ticks in 1..20_000 {
-            chunks.tick(0);
+            chunks.take_loaded();
             let count = chunks.map.positions().count();
             assert!(count <= ticks * MAX_NEW_CHUNKS);
             if count == row.len() {
@@ -200,5 +250,54 @@ mod tests {
             sleep(Duration::from_millis(1));
         }
         panic!("the chunks were not loaded");
+    }
+    #[test]
+    fn players_wait_until_the_storage_has_room() {
+        let dir = tempfile::tempdir().expect("a writable directory");
+        let (storage, level) = Storage::open(dir.path(), Generator::Flat).expect("a new world");
+        let id = Uuid::from_u128(3);
+        let player = |health| {
+            let version = Tag::Int(TARGET_VERSION.data_version);
+            Compound::from([
+                ("DataVersion".into(), version),
+                ("Health".into(), Tag::Int(health)),
+            ])
+        };
+        // Nobody takes the chunks, so all threads have to wait at some time.
+        let regions: Vec<_> = (0..4).map(|x| ChunkPos { x: x * 32, z: 0 }).collect();
+        for _ in 0..200 {
+            while regions.iter().any(|pos| storage.load(*pos)) {}
+            sleep(Duration::from_millis(1));
+        }
+        let mut chunks = Chunks::new(storage);
+        for health in [1, 2] {
+            chunks.save_players([(id, player(health))]);
+            assert_eq!(chunks.unsaved_players.len(), 1);
+            let data = chunks.player(id).expect("an answer").expect("usable");
+            assert_eq!(data, Some(player(health)));
+        }
+        for _ in 0..20_000 {
+            chunks.take_loaded();
+            if chunks.unsaved_players.is_empty() {
+                break;
+            }
+            sleep(Duration::from_millis(1));
+        }
+        assert!(chunks.unsaved_players.is_empty());
+        chunks
+            .close(Vec::new(), Vec::new(), &level)
+            .expect("a working disk");
+
+        let (storage, level) = Storage::open(dir.path(), Generator::Flat).expect("a world");
+        let mut chunks = Chunks::new(storage);
+        let data = (0..2000).find_map(|_| {
+            sleep(Duration::from_millis(5));
+            chunks.player(id)
+        });
+        let data = data.expect("an answer").expect("usable data");
+        assert_eq!(data, Some(player(2)));
+        chunks
+            .close(Vec::new(), Vec::new(), &level)
+            .expect("a working disk");
     }
 }

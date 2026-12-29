@@ -225,7 +225,6 @@ impl Game {
             && !player.is_respawning
         {
             player.is_respawning = true;
-            self.need_spawn();
         }
     }
 

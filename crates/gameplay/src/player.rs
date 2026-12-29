@@ -7,12 +7,14 @@ use tokio::sync::mpsc::{Receiver, Sender};
 use tracing::error;
 use waterlemon_common::{BlockPos, GameProfile, Vec3};
 use waterlemon_data::Aabb;
+use waterlemon_nbt::Compound;
 use waterlemon_protocol::play::{Clientbound, GameMode, Serverbound};
 
 use crate::game::Digging;
 use crate::health::Health;
 use crate::inventory::{Inventory, ShownInventory};
 use crate::movement::{PlayerPosition, SNEAKING_HEIGHT, WIDTH};
+use crate::nbt::SavedPlayer;
 use crate::view::ChunkView;
 use crate::{NewPlayer, Outgoing, physics};
 
@@ -66,6 +68,8 @@ pub struct Player {
     /// The number of the last action with a block. The client waits for the
     /// result.
     pub handled_action: Option<i32>,
+    /// Saved values that the server does not use
+    pub other: Compound,
 }
 
 /// Clients that do not report that they show the world get so much time.
@@ -99,7 +103,15 @@ impl Throttle {
 const REACH_TOLERANCE: f64 = 1.0;
 
 impl Player {
-    pub fn new(new: NewPlayer, position: PlayerPosition, radius: u8, game_mode: GameMode) -> Self {
+    /// Lets a player begin at a place or go on there. `radius` is that of the
+    /// chunks that the client gets and `game_mode` that of new players.
+    pub fn new(
+        new: NewPlayer,
+        saved: SavedPlayer,
+        position: PlayerPosition,
+        radius: u8,
+        game_mode: GameMode,
+    ) -> Self {
         Self {
             profile: new.profile,
             packets: new.packets,
@@ -109,17 +121,17 @@ impl Player {
             position,
             is_loading: true,
             batches: Batches::default(),
-            game_mode,
+            game_mode: saved.game_mode.unwrap_or(game_mode),
             is_sneaking: false,
             is_sprinting: false,
-            is_flying: false,
-            health: Health::default(),
+            is_flying: saved.is_flying,
+            health: saved.health,
             is_respawning: false,
             shown_health: None,
             loading: MAX_LOADING_TICKS,
             since_swing: 0,
             last_held: None,
-            inventory: Inventory::default(),
+            inventory: saved.inventory,
             shown: ShownInventory::default(),
             seen: HashSet::new(),
             creative_throws: Throttle::default(),
@@ -127,6 +139,7 @@ impl Player {
             digging: None,
             unfinished: None,
             handled_action: None,
+            other: saved.other,
         }
     }
 

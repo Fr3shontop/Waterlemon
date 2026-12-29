@@ -434,35 +434,54 @@ impl Inventory {
         self.cursor = (rest > 0).then(|| cursor.with_count(rest));
     }
 
-    /// Reads the inventory of a saved player.
-    pub fn from_nbt(saved: &Compound) -> Self {
+    /// Takes the inventory out of a saved player. Whatever this server does not
+    /// know stays there.
+    pub fn take_from(saved: &mut Compound) -> Self {
         let mut inventory = Self::default();
-        if let Some(Tag::List(stacks)) = saved.get("Inventory") {
-            for stack in stacks {
-                let Tag::Compound(stack) = stack else {
-                    continue;
+        if let Some(Tag::Int(selected)) = saved.remove("SelectedItemSlot") {
+            inventory.select(u16::try_from(selected).unwrap_or_default());
+        }
+        let mut take = |slot: usize, stack: &Tag| {
+            let stack = match stack {
+                Tag::Compound(stack) => Stack::from_nbt(stack),
+                _ => None,
+            };
+            let is_known = stack.is_some();
+            if is_known {
+                inventory.slots[slot] = stack;
+            }
+            is_known
+        };
+        if let Some(Tag::List(stacks)) = saved.get_mut("Inventory") {
+            stacks.retain(|stack| {
+                let slot = match stack {
+                    Tag::Compound(stack) => stack.get("Slot"),
+                    _ => None,
                 };
-                let slot = match stack.get("Slot") {
+                let slot = match slot {
                     Some(Tag::Byte(slot @ 0..=8)) => HOTBAR.start + *slot as usize,
                     Some(Tag::Byte(slot @ 9..=35)) => *slot as usize,
-                    _ => continue,
+                    _ => return true,
                 };
-                inventory.slots[slot] = Stack::from_nbt(stack);
+                !take(slot, stack)
+            });
+            if stacks.is_empty() {
+                saved.remove("Inventory");
             }
         }
-        if let Some(Tag::Compound(equipment)) = saved.get("equipment") {
-            for (name, slot) in EQUIPMENT {
-                if let Some(Tag::Compound(stack)) = equipment.get(name) {
-                    inventory.slots[slot] = Stack::from_nbt(stack);
-                }
+        if let Some(Tag::Compound(equipment)) = saved.get_mut("equipment") {
+            equipment.retain(|name, stack| {
+                let slot = EQUIPMENT.iter().find(|(known, _)| known == name);
+                !slot.is_some_and(|(_, slot)| take(*slot, stack))
+            });
+            if equipment.is_empty() {
+                saved.remove("equipment");
             }
-        }
-        if let Some(Tag::Int(selected)) = saved.get("SelectedItemSlot") {
-            inventory.select(u16::try_from(*selected).unwrap_or_default());
         }
         inventory
     }
 
+    /// Adds the inventory to a saved player.
     pub fn save(&self, saved: &mut Compound) {
         let stacks = MAIN.chain(HOTBAR).filter_map(|slot| {
             let mut stack = self.slots[slot].as_ref()?.to_nbt();
@@ -474,12 +493,18 @@ impl Inventory {
             stack.insert("Slot".into(), Tag::Byte(slot as i8));
             Some(Tag::Compound(stack))
         });
-        saved.insert("Inventory".into(), Tag::List(stacks.collect()));
+        let list = saved.entry("Inventory".into());
+        if let Tag::List(list) = list.or_insert_with(|| Tag::List(Vec::new())) {
+            list.extend(stacks);
+        }
         let equipment = EQUIPMENT.into_iter().filter_map(|(name, slot)| {
             let stack = self.slots[slot].as_ref()?;
             Some((name.into(), Tag::Compound(stack.to_nbt())))
         });
-        saved.insert("equipment".into(), Tag::Compound(equipment.collect()));
+        let map = saved.entry("equipment".into());
+        if let Tag::Compound(map) = map.or_insert_with(|| Tag::Compound(Compound::new())) {
+            map.extend(equipment);
+        }
         saved.insert("SelectedItemSlot".into(), Tag::Int(self.selected.into()));
     }
 }

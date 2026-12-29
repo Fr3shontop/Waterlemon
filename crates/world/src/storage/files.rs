@@ -3,6 +3,7 @@
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Replaces the content of a file. An interruption at any moment leaves either
 /// the old or the new content.
@@ -21,6 +22,18 @@ pub fn replace_and_keep_old(path: &Path, content: &[u8]) -> io::Result<()> {
     }
     fs::rename(new(path), path)?;
     sync_directory(path.parent().unwrap_or(path))
+}
+
+/// Copies a file before its damaged content is replaced. Returns the name of
+/// the copy.
+pub fn keep_damaged(path: &Path) -> io::Result<PathBuf> {
+    let since_1970 = SystemTime::now().duration_since(UNIX_EPOCH);
+    let time = since_1970.map_or(0, |time| time.as_secs());
+    let copy = path.with_added_extension(format!("damaged-{time}"));
+    fs::copy(path, &copy)?;
+    File::options().write(true).open(&copy)?.sync_all()?;
+    sync_directory(path.parent().unwrap_or(path))?;
+    Ok(copy)
 }
 
 /// The name of the file that new content is written to at first.

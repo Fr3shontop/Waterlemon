@@ -11,6 +11,7 @@ use crate::chunks::Chunks;
 use crate::entities::{Entity, Kind};
 use crate::item::Stack;
 use crate::player::encode;
+use crate::saving::StoredEntities;
 use crate::{DIMENSION, blocks, drops};
 
 /// How many blocks react to their neighbours in one tick. The rest waits, so
@@ -26,6 +27,8 @@ pub struct World {
     pub random: Random,
     /// By their IDs, which they share with the players.
     pub entities: BTreeMap<i32, Entity>,
+    /// By their chunks. Those without any are left out.
+    pub stored: HashMap<ChunkPos, StoredEntities>,
     last_id: i32,
     /// The number of ticks since the start of the server.
     pub ticks: i64,
@@ -54,6 +57,7 @@ impl World {
             level,
             random,
             entities: BTreeMap::new(),
+            stored: HashMap::new(),
             last_id: 0,
             ticks: 0,
             changed: HashMap::new(),

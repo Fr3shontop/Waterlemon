@@ -11,14 +11,14 @@ mod drops;
 mod entities;
 mod game;
 mod health;
-#[allow(dead_code)]
 mod inventory;
-#[allow(dead_code)]
 mod item;
 mod movement;
+mod nbt;
 mod physics;
 mod placement;
 mod player;
+mod saving;
 #[cfg(test)]
 mod testing;
 mod tracking;
@@ -68,7 +68,7 @@ pub struct Settings {
     pub max_players: u16,
     /// Whether Mojang confirmed the players.
     pub online_mode: bool,
-    /// For players who join for the first time.
+    /// For players who join for the first time. The others keep theirs.
     pub game_mode: GameMode,
 }
 

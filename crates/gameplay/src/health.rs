@@ -43,6 +43,18 @@ pub struct Hit {
 }
 
 impl Health {
+    /// The health of a player who comes back. The body of a dead one is not
+    /// shown again.
+    pub fn with_points(points: f32) -> Self {
+        let points = if points.is_nan() { MAX_HEALTH } else { points };
+        let points = points.clamp(0.0, MAX_HEALTH);
+        Self {
+            points,
+            dead_for: if points > 0.0 { 0 } else { DEATH_TIME },
+            ..Self::default()
+        }
+    }
+
     pub fn points(&self) -> f32 {
         self.points
     }

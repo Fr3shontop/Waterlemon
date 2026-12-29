@@ -59,17 +59,7 @@ pub(super) fn decode(
     pos: ChunkPos,
     dimension: Dimension,
 ) -> Result<Option<Decoded>, ChunkError> {
-    let version = int(&nbt, "DataVersion")?;
-    if version != TARGET_VERSION.data_version {
-        return Err(ChunkError::Version(version));
-    }
-    let saved_pos = ChunkPos {
-        x: int(&nbt, "xPos")?,
-        z: int(&nbt, "zPos")?,
-    };
-    if saved_pos != pos {
-        return Err(ChunkError::Position(saved_pos));
-    }
+    check(&nbt, [int(&nbt, "xPos")?, int(&nbt, "zPos")?], pos)?;
     match nbt.get("Status") {
         Some(Tag::String(status)) if status == FINISHED => {}
         Some(Tag::String(_)) => return Ok(None),
@@ -119,6 +109,52 @@ pub(super) fn decode(
     }
     light_chunk(&mut chunk);
     Ok(Some(Decoded { chunk, unknown }))
+}
+
+/// Makes sure that the version and the position are right.
+fn check(nbt: &Compound, [x, z]: [i32; 2], pos: ChunkPos) -> Result<(), ChunkError> {
+    let version = int(nbt, "DataVersion")?;
+    if version != TARGET_VERSION.data_version {
+        return Err(ChunkError::Version(version));
+    }
+    let saved = ChunkPos { x, z };
+    if saved != pos {
+        return Err(ChunkError::Position(saved));
+    }
+    Ok(())
+}
+
+/// Returns the entities of a chunk, which have region files of their own.
+pub(super) fn decode_entities(
+    mut nbt: Compound,
+    pos: ChunkPos,
+) -> Result<Vec<Compound>, ChunkError> {
+    let saved = match nbt.get("Position") {
+        Some(Tag::IntArray(saved)) => <[i32; 2]>::try_from(&saved[..]).ok(),
+        _ => None,
+    };
+    check(&nbt, saved.ok_or(ChunkError::Field("Position"))?, pos)?;
+    let Some(Tag::List(entities)) = nbt.remove("Entities") else {
+        return Err(ChunkError::Field("Entities"));
+    };
+    let entities = entities.into_iter().map(|entity| match entity {
+        Tag::Compound(entity) => Ok(entity),
+        _ => Err(ChunkError::Field("Entities")),
+    });
+    entities.collect()
+}
+
+/// Returns `None` if there are no entities, because then nothing is saved.
+pub(super) fn encode_entities(entities: &[Compound], pos: ChunkPos) -> Option<Compound> {
+    if entities.is_empty() {
+        return None;
+    }
+    let entities = entities.iter().cloned().map(Tag::Compound).collect();
+    Some(Compound::from([
+        ("DataVersion".into(), Tag::Int(TARGET_VERSION.data_version)),
+        ("Position".into(), Tag::IntArray(vec![pos.x, pos.z])),
+        ("Entities".into(), Tag::List(entities)),
+    ]))
 }
 
 /// Takes the data out of the tag if the kind and the position are valid.
@@ -261,7 +297,7 @@ pub(super) fn encode(chunk: &Chunk, pos: ChunkPos, time: i64) -> Compound {
         .zip(min_section..)
         .map(|(section, y)| {
             let blocks = encode_palette(section.blocks(), 4, |id| {
-                block_entry(BlockState::new(id).unwrap_or(BlockState::AIR))
+                BlockState::new(id).unwrap_or(BlockState::AIR).to_nbt()
             });
             let biomes = encode_palette(section.biomes(), 1, |id| {
                 let name = WORLDGEN_BIOME.entries.get(usize::from(id));
@@ -304,19 +340,27 @@ pub(super) fn encode(chunk: &Chunk, pos: ChunkPos, time: i64) -> Compound {
     nbt
 }
 
-fn block_entry(state: BlockState) -> Tag {
-    let name = Tag::String(state.block().name.into());
-    if state.is_default() {
-        return name;
+impl BlockState {
+    /// Reads a state as it is saved in chunks and entities. Returns `None` if it
+    /// is unknown.
+    pub fn from_nbt(saved: &Tag) -> Option<Self> {
+        parse_block(saved)?.ok()
     }
-    let properties = state
-        .properties()
-        .map(|(name, value)| (name.into(), Tag::String(value.into())))
-        .collect();
-    Tag::Compound(Compound::from([
-        ("id".into(), name),
-        ("properties".into(), Tag::Compound(properties)),
-    ]))
+
+    pub fn to_nbt(self) -> Tag {
+        let name = Tag::String(self.block().name.into());
+        if self.is_default() {
+            return name;
+        }
+        let properties = self
+            .properties()
+            .map(|(name, value)| (name.into(), Tag::String(value.into())))
+            .collect();
+        Tag::Compound(Compound::from([
+            ("id".into(), name),
+            ("properties".into(), Tag::Compound(properties)),
+        ]))
+    }
 }
 
 fn encode_palette<const N: usize>(

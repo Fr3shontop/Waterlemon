@@ -40,7 +40,7 @@ pub enum StorageError {
     #[error("{} is damaged: {reason}", path.display())]
     Damaged { path: PathBuf, reason: String },
     #[error(
-        "the world was saved by another version of the game (data version {found}), \
+        "the data was saved by another version of the game (data version {found}), \
         only {name} ({}) is supported", TARGET_VERSION.data_version, name = TARGET_VERSION.name
     )]
     Version { found: i32 },
@@ -48,7 +48,7 @@ pub enum StorageError {
     MissingLevel(PathBuf),
     #[error("another program uses the world {}", .0.display())]
     InUse(PathBuf),
-    #[error("{0} chunks could not be saved, see the log")]
+    #[error("{0} parts of the world could not be saved, see the log")]
     Unsaved(usize),
 }
 
@@ -91,20 +91,7 @@ impl Level {
     /// Returns `None` if there is no world in the directory yet.
     pub(super) fn load(dir: &Path) -> Result<Option<Self>, StorageError> {
         let path = dir.join("level.dat");
-        let mut root = read(&path);
-        // The other files are there after an interruption while saving.
-        for other in [files::new(&path), files::old(&path)] {
-            if matches!(root, Ok(Some(_))) {
-                break;
-            }
-            if let Ok(Some(found)) = read(&other) {
-                let reason = root.err().map(|error| error.to_string());
-                let file = other.display();
-                warn!(%file, reason, "level.dat is missing or damaged, using another file");
-                root = Ok(Some(found));
-            }
-        }
-        let Some(mut root) = root? else {
+        let Some((mut root, _)) = read_newest(&path)? else {
             if dir.join("dimensions").exists() {
                 return Err(StorageError::MissingLevel(path));
             }
@@ -113,11 +100,7 @@ impl Level {
         let Some(Tag::Compound(mut other)) = root.remove("Data") else {
             return Err(StorageError::damaged(&path, "Data is missing"));
         };
-        match other.get("DataVersion") {
-            Some(Tag::Int(version)) if *version == TARGET_VERSION.data_version => {}
-            Some(Tag::Int(version)) => return Err(StorageError::Version { found: *version }),
-            _ => return Err(StorageError::damaged(&path, "DataVersion is missing")),
-        }
+        check_version(&path, &other)?;
 
         let generator = load_generator(dir)?;
         let time = match other.remove("Time") {
@@ -339,6 +322,39 @@ fn tags<const N: usize>(tags: [(&str, Tag); N]) -> Compound {
 
 fn text(text: &str) -> Tag {
     Tag::String(text.into())
+}
+
+/// Makes sure that the content of a file has the format of the supported
+/// version.
+pub(super) fn check_version(path: &Path, content: &Compound) -> Result<(), StorageError> {
+    match content.get("DataVersion") {
+        Some(Tag::Int(version)) if *version == TARGET_VERSION.data_version => Ok(()),
+        Some(Tag::Int(version)) => Err(StorageError::Version { found: *version }),
+        _ => Err(StorageError::damaged(path, "DataVersion is missing")),
+    }
+}
+
+/// Reads a file that was written by [`files::replace_and_keep_old`]. If it is
+/// missing or damaged, returns the content of one of the other two files and
+/// the reason.
+pub(super) fn read_newest(
+    path: &Path,
+) -> Result<Option<(Compound, Option<StorageError>)>, StorageError> {
+    let damage = match read(path) {
+        Ok(Some(root)) => return Ok(Some((root, None))),
+        Ok(None) => None,
+        Err(error) => Some(error),
+    };
+    // They are there after an interruption while saving.
+    for other in [files::new(path), files::old(path)] {
+        if let Ok(Some(root)) = read(&other) {
+            let reason = damage.as_ref().map(ToString::to_string);
+            let (file, other) = (path.display(), other.display());
+            warn!(%file, reason, %other, "a file is missing or damaged, using another one");
+            return Ok(Some((root, damage)));
+        }
+    }
+    damage.map_or(Ok(None), Err)
 }
 
 /// Reads a compressed NBT file. Returns `None` if it does not exist.

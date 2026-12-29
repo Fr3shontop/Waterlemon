@@ -12,13 +12,15 @@ use std::sync::Arc;
 use tokio::sync::mpsc::Receiver;
 use tokio::sync::mpsc::error::TryRecvError;
 use tracing::{debug, info};
+use uuid::Uuid;
 use waterlemon_common::{BlockPos, ChunkPos, GameProfile, Random, Rotation, Vec3};
 use waterlemon_protocol::play::{Clientbound, EntityData, GameMode, Login, Serverbound, Swing};
-use waterlemon_world::{Chunk, Generator, HeightMap, Level, Storage, StorageError};
+use waterlemon_world::{Chunk, Generator, HeightMap, Level, Storage, StorageError, Unusable};
 
 use crate::chunks::{Chunks, Request};
 use crate::entities::VOID_DEPTH;
 use crate::movement::{InvalidMovement, PlayerPosition, Step};
+use crate::nbt::SavedPlayer;
 use crate::player::{Player, encode};
 use crate::tracking::Tracked;
 use crate::view::{at_offset, nearest_first};
@@ -37,14 +39,16 @@ const INVALID_MOVEMENT: &str = "multiplayer.disconnect.invalid_player_movement";
 const VOID_DAMAGE: f32 = 4.0;
 const FLYING: &str = "multiplayer.disconnect.flying";
 const DUPLICATE_LOGIN: &str = "multiplayer.disconnect.duplicate_login";
+const INVALID_DATA: &str = "multiplayer.disconnect.invalid_player_data";
+/// The reason is in the log.
+const NO_PLACE: &str = "multiplayer.disconnect.generic";
 
 /// The world and everything in it.
 pub struct Game {
     settings: Settings,
     world: World,
     joins: Receiver<NewPlayer>,
-    /// Players whose first chunk is not loaded yet.
-    arriving: Vec<NewPlayer>,
+    arriving: Vec<Arrival>,
     /// By the ID of their entity.
     players: BTreeMap<i32, Player>,
     /// What the clients know about players and other entities
@@ -55,6 +59,20 @@ pub struct Game {
     /// The chunks around a player that have to be loaded, starting with the
     /// nearest. Again one more, because light needs all neighbours.
     around: Vec<ChunkPos>,
+}
+
+/// A player whose data or first chunk is not loaded yet.
+struct Arrival {
+    player: NewPlayer,
+    saved: Option<SavedPlayer>,
+}
+
+impl Arrival {
+    fn refuse(self, reason: &'static str) {
+        let messages = vec![Outgoing::Disconnect(reason)];
+        // Fails only if the player is already gone.
+        let _ = self.player.outgoing.try_send(messages);
+    }
 }
 
 impl Game {
@@ -81,8 +99,9 @@ impl Game {
         self.world.level.time += 1;
         self.world.level.day_time += 1;
         self.accept_players();
+        self.respawn_players();
         self.receive_packets();
-        self.world.chunks.tick(self.world.level.time);
+        self.world.update_chunks();
         self.world.tick();
         self.tick_players();
         self.send_changes();
@@ -93,7 +112,7 @@ impl Game {
             self.broadcast(&time);
         }
         if self.world.ticks % SAVE_INTERVAL == 0 {
-            self.world.chunks.save_all(&self.world.level);
+            self.save();
         }
         self.flush();
     }
@@ -101,46 +120,85 @@ impl Game {
     /// Saves everything.
     pub fn close(self) -> Result<(), StorageError> {
         info!("saving the world");
-        self.world.chunks.close(&self.world.level)
+        let players = self.players.values();
+        let players = players.map(|player| (player.profile.id, player.to_nbt()));
+        let players = players.collect();
+        self.world.close(players)
     }
 
-    /// Keeps the chunk with the spawn point for somebody who waits for it.
-    fn need_spawn(&mut self) {
-        let spawn = self.world.level.spawn.into();
-        self.world.chunks.need(spawn, &[HERE]);
+    /// Asks the storage to save everything.
+    fn save(&mut self) {
+        let players = self.players.values();
+        let players = players.map(|player| (player.profile.id, player.to_nbt()));
+        self.world.chunks.save_players(players);
+        self.world.save();
     }
 
-    fn release_spawn(&mut self) {
-        let spawn = self.world.level.spawn.into();
-        self.world.chunks.release(spawn, &[HERE]);
-    }
-
-    /// Lets new and dead players in as soon as they have a place to stand on.
+    /// Lets new players in as soon as their data and their place are loaded.
     fn accept_players(&mut self) {
         while let Ok(player) = self.joins.try_recv() {
-            self.need_spawn();
-            self.arriving.push(player);
+            self.end_older_session(player.profile.id);
+            self.arriving.push(Arrival {
+                player,
+                saved: None,
+            });
         }
+        for mut arrival in std::mem::take(&mut self.arriving) {
+            if arrival.saved.is_none() {
+                let data = self.world.chunks.player(arrival.player.profile.id);
+                arrival.saved = match data {
+                    None => None,
+                    Some(Ok(None)) => Some(SavedPlayer::default()),
+                    Some(Ok(Some(saved))) => Some(SavedPlayer::from_nbt(saved)),
+                    Some(Err(Unusable)) => {
+                        arrival.refuse(INVALID_DATA);
+                        continue;
+                    }
+                };
+            }
+            let Some(saved) = &mut arrival.saved else {
+                self.arriving.push(arrival);
+                continue;
+            };
+            let place = saved.place.as_ref().map(PlayerPosition::chunk);
+            let chunk = place.unwrap_or_else(|| self.world.level.spawn.into());
+            match self.world.chunks.request(chunk) {
+                Request::Loaded => {
+                    let saved = std::mem::take(saved);
+                    self.add_player(arrival.player, saved);
+                }
+                Request::Waiting | Request::Rejected => self.arriving.push(arrival),
+                // Tries the spawn point next.
+                Request::Failed if saved.place.take().is_some() => self.arriving.push(arrival),
+                Request::Failed => arrival.refuse(NO_PLACE),
+            }
+        }
+    }
+
+    /// Saves and removes a player whose next session starts. The network has
+    /// already told the older one to end.
+    fn end_older_session(&mut self, player: Uuid) {
+        let mut players = self.players.iter();
+        let older = players.find(|(_, older)| older.profile.id == player);
+        if let Some(id) = older.map(|(id, _)| *id) {
+            self.disconnect(id, DUPLICATE_LOGIN);
+        }
+        let arriving = &mut self.arriving;
+        for older in arriving.extract_if(.., |older| older.player.profile.id == player) {
+            older.refuse(DUPLICATE_LOGIN);
+        }
+    }
+
+    /// Gives dead players a new life as soon as the spawn point is loaded.
+    fn respawn_players(&mut self) {
         let players = self.players.iter();
-        let dead: Vec<_> = players
+        let waiting: Vec<_> = players
             .filter_map(|(id, player)| player.is_respawning.then_some(*id))
             .collect();
-        if self.arriving.is_empty() && dead.is_empty() {
-            return;
-        }
-        let state = self.world.chunks.request(self.world.level.spawn.into());
-        if matches!(state, Request::Waiting | Request::Rejected) {
-            return;
-        }
-        for player in std::mem::take(&mut self.arriving) {
-            self.add_player(player);
-            self.release_spawn();
-        }
-        // One of them may just have been replaced by a new session.
-        for id in dead {
-            if self.players.contains_key(&id) {
+        let spawn = self.world.level.spawn.into();
+        if !waiting.is_empty() && self.world.chunks.request(spawn) == Request::Loaded {
+            for id in waiting {
                 self.respawn(id);
-                self.release_spawn();
             }
         }
     }
@@ -175,27 +233,21 @@ impl Game {
         }
     }
 
-    fn add_player(&mut self, new: NewPlayer) {
-        // The network has already told the older session to end.
-        let older = self
-            .players
-            .iter()
-            .find_map(|(id, player)| (player.profile.id == new.profile.id).then_some(*id));
-        if let Some(id) = older {
-            self.disconnect(id, DUPLICATE_LOGIN);
-        }
-
+    fn add_player(&mut self, new: NewPlayer, mut saved: SavedPlayer) {
         let id = self.world.next_id();
-        let position = PlayerPosition::new(self.start_position(), Rotation::default());
-        let game_mode = self.settings.game_mode;
-        let mut player = Player::new(new, position, self.sent_radius, game_mode);
+        let place = saved.place.take();
+        let position = place
+            .unwrap_or_else(|| PlayerPosition::new(self.start_position(), Rotation::default()));
+        let default = self.settings.game_mode;
+        let mut player = Player::new(new, saved, position, self.sent_radius, default);
+        let game_mode = player.game_mode;
         let GameProfile { name, id: uuid, .. } = &player.profile;
         info!(player = name, id = %uuid, "joined");
 
         player.send(&Clientbound::Login(&self.login(id, game_mode)));
         player.send(&Clientbound::Abilities {
             game_mode,
-            is_flying: false,
+            is_flying: player.is_flying,
         });
         player.send(&Clientbound::HeldSlot(player.inventory.selected()));
         let teleport = player.position.teleport();
@@ -240,9 +292,8 @@ impl Game {
     fn remove_player(&mut self, id: i32) {
         self.stop_digging(id);
         if let Some(player) = self.players.remove(&id) {
-            if player.is_respawning {
-                self.release_spawn();
-            }
+            let saved = (player.profile.id, player.to_nbt());
+            self.world.chunks.save_players([saved]);
             self.world
                 .chunks
                 .release(player.view.center(), &self.around);
@@ -604,9 +655,6 @@ impl Game {
         }
     }
 }
-
-/// Only the chunk itself.
-const HERE: ChunkPos = ChunkPos { x: 0, z: 0 };
 
 /// Finds the place in the chunk that is the nearest to `wanted`, not in water
 /// and not on a tree.

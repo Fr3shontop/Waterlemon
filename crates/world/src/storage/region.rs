@@ -172,12 +172,12 @@ impl Region {
         }
     }
 
-    /// Saves the chunks, whose data was returned by [`compress`]. They have to
-    /// be in this region.
+    /// Saves the chunks, whose data was returned by [`compress`], and removes
+    /// those without data. They have to be in this region.
     ///
     /// After an error, the file still has the old or the new data of all chunks
     /// and has to be opened again.
-    pub fn write(&mut self, chunks: &[(ChunkPos, Vec<u8>)]) -> io::Result<()> {
+    pub fn write(&mut self, chunks: &[(ChunkPos, Option<Vec<u8>>)]) -> io::Result<()> {
         let mut locations = self.locations.clone();
         let mut times = self.times.clone();
         self.write_data(chunks, &mut locations)?;
@@ -191,7 +191,7 @@ impl Region {
             self.remove_user(old[index(*chunk)]);
         }
         for (chunk, data) in chunks {
-            if !is_external(data.len()) {
+            if !data.as_ref().is_some_and(|data| is_external(data.len())) {
                 // Usually it does not exist. A forgotten one does no harm.
                 let _ = std::fs::remove_file(self.external_file(*chunk));
             }
@@ -202,10 +202,14 @@ impl Region {
     /// Writes everything except for the header and waits for the disk.
     fn write_data(
         &mut self,
-        chunks: &[(ChunkPos, Vec<u8>)],
+        chunks: &[(ChunkPos, Option<Vec<u8>>)],
         locations: &mut [u32; CHUNKS],
     ) -> io::Result<()> {
         for (chunk, data) in chunks {
+            let Some(data) = data else {
+                locations[index(*chunk)] = 0;
+                continue;
+            };
             let mut content = Vec::with_capacity(CHUNK_HEADER + data.len() + SECTOR);
             if is_external(data.len()) {
                 files::replace(&self.external_file(*chunk), data)?;
@@ -361,7 +365,9 @@ mod tests {
 
     fn save(region: &mut Region, chunk: ChunkPos, data: &[u8]) {
         let data = compress(data).expect("memory");
-        region.write(&[(chunk, data)]).expect("a writable file");
+        region
+            .write(&[(chunk, Some(data))])
+            .expect("a writable file");
     }
 
     fn load(region: &mut Region, chunk: ChunkPos) -> Option<Vec<u8>> {
@@ -370,6 +376,32 @@ mod tests {
 
     fn reopen(dir: &TempDir) -> Region {
         Region::open(dir.path(), POS).expect("an existing file")
+    }
+
+    #[test]
+    fn chunks_can_be_removed() {
+        let dir = test_dir();
+        let pos = RegionPos::from(A);
+        let mut region = Region::open(dir.path(), pos).expect("a writable directory");
+        let other = ChunkPos { x: 3, z: 0 };
+        let large = Some(vec![7; 300 * SECTOR]);
+        let chunks = [
+            (A, large),
+            (other, Some(compress(b"other").expect("memory"))),
+        ];
+        region.write(&chunks).expect("a writable file");
+        assert!(region.external_file(A).exists());
+        region.write(&[(A, None)]).expect("a writable file");
+        assert!(!region.external_file(A).exists());
+        for mut region in [
+            region,
+            Region::open(dir.path(), pos).expect("a region file"),
+        ] {
+            assert_eq!(region.read(A).expect("valid"), None);
+            assert_eq!(region.read(other).expect("valid"), Some(b"other".into()));
+            // Its place is free again.
+            assert_eq!(region.find_free(1), HEADER_SECTORS);
+        }
     }
 
     #[test]
@@ -419,7 +451,7 @@ mod tests {
         let mut region = reopen(&dir);
         let mut save = |length: usize| {
             region
-                .write(&[(A, vec![0; length])])
+                .write(&[(A, Some(vec![0; length]))])
                 .expect("a writable file");
             dir.path().join("c.-32.0.mcc").exists()
         };

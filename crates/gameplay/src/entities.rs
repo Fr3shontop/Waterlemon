@@ -1,8 +1,9 @@
 //! Items on the ground and falling blocks.
 
 use uuid::Uuid;
-use waterlemon_common::{BlockPos, Direction, Random, Vec3};
+use waterlemon_common::{BlockPos, ChunkPos, Direction, Random, Vec3};
 use waterlemon_data::Aabb;
+use waterlemon_nbt::Compound;
 use waterlemon_world::{BlockState, ChunkMap};
 
 use crate::item::Stack;
@@ -27,6 +28,8 @@ pub struct Entity {
     /// It moves in a way that clients do not expect.
     pub is_surprising: bool,
     pub kind: Kind,
+    /// Saved values that the server does not use
+    pub other: Compound,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -55,6 +58,10 @@ const MAX_FALL_TIME: i32 = 600;
 const MAX_FALL_TIME_OUTSIDE: i32 = 100;
 /// Ticks until an item from a block or an entity can be picked up.
 const PICKUP_DELAY: i16 = 10;
+/// Nobody can pick up items with this delay.
+const NEVER: i16 = i16::MAX;
+/// Items of this age do not get older.
+const FOREVER: i32 = i16::MIN as i32;
 /// Entities so far below the world are gone.
 pub const VOID_DEPTH: f64 = 64.0;
 
@@ -69,6 +76,7 @@ impl Entity {
             age: 0,
             is_surprising: false,
             kind,
+            other: Compound::new(),
         }
     }
 
@@ -78,6 +86,10 @@ impl Entity {
             pickup_delay: PICKUP_DELAY,
         };
         Self::new(kind, position, motion, random)
+    }
+
+    pub fn chunk(&self) -> ChunkPos {
+        BlockPos::from(self.position).into()
     }
 
     pub fn body(&self) -> Aabb {
@@ -114,12 +126,13 @@ impl World {
             let Some(mut entity) = self.entities.remove(&id) else {
                 continue;
             };
-            let chunk = BlockPos::from(entity.position).into();
-            if !self.chunks.map.is_surrounded(chunk) {
+            if !self.chunks.map.is_surrounded(entity.chunk()) {
                 self.entities.insert(id, entity);
                 continue;
             }
-            entity.age = entity.age.saturating_add(1);
+            if entity.age != FOREVER {
+                entity.age = entity.age.saturating_add(1);
+            }
             let is_left = match entity.kind {
                 Kind::Item { .. } => self.move_item(id, &mut entity),
                 Kind::FallingBlock { state, .. } => self.move_falling_block(&mut entity, state),
@@ -132,7 +145,9 @@ impl World {
 
     /// Returns `false` if the item is gone.
     fn move_item(&mut self, id: i32, item: &mut Entity) -> bool {
-        if let Kind::Item { pickup_delay, .. } = &mut item.kind {
+        if let Kind::Item { pickup_delay, .. } = &mut item.kind
+            && *pickup_delay != NEVER
+        {
             *pickup_delay = (*pickup_delay - 1).max(0);
         }
         let map = &self.chunks.map;
@@ -153,7 +168,8 @@ impl World {
 
         let is_resting = item.is_on_ground && item.motion.horizontal_squared() <= 1.0e-5;
         // Resting items only look from time to time whether they can fall.
-        if !is_resting || item.age.wrapping_add(id) % 4 == 0 {
+        let time = self.ticks + i64::from(id);
+        if !is_resting || time % 4 == 0 {
             if physics::is_free(map, &body) {
                 item.go(map);
             } else {
@@ -176,7 +192,7 @@ impl World {
         item.is_surprising |= (item.motion - before).length_squared() > 0.01;
 
         let has_moved = BlockPos::from(start) != BlockPos::from(item.position);
-        let is_left = item.age % if has_moved { 2 } else { 40 } != 0 || self.merge(item);
+        let is_left = time % if has_moved { 2 } else { 40 } != 0 || self.merge(item);
         is_left && item.age < MAX_ITEM_AGE
     }
 
@@ -191,6 +207,9 @@ impl World {
         else {
             return true;
         };
+        if *pickup_delay == NEVER || item.age == FOREVER {
+            return true;
+        }
         let mut merged = Vec::new();
         for (id, other) in &mut self.entities {
             if !physics::overlap(&area, &other.body()) {
@@ -204,7 +223,8 @@ impl World {
                 continue;
             };
             let count = stack.count.saturating_add(other_stack.count);
-            if !stack.is_same(other_stack) || count > stack.max_count() {
+            let is_special = *other_delay == NEVER || other.age == FOREVER;
+            if is_special || !stack.is_same(other_stack) || count > stack.max_count() {
                 continue;
             }
             let delay = (*pickup_delay).max(*other_delay);
@@ -373,7 +393,8 @@ mod tests {
         let at = |x| Vec3::new(x, GROUND, 3.5);
         let large = drop(&mut world, "stick", 40, at(3.5), STILL);
         let small = drop(&mut world, "stick", 20, at(4.0), STILL);
-        let too_many = drop(&mut world, "stick", 10, at(3.2), STILL);
+        // Does not fit into either of them.
+        let too_many = drop(&mut world, "stick", 50, at(3.2), STILL);
         let other = drop(&mut world, "stone", 3, at(3.5), STILL);
         let distant = drop(&mut world, "stick", 1, at(5.5), STILL);
         if let Kind::Item { pickup_delay, .. } =
@@ -410,6 +431,37 @@ mod tests {
         assert!(!world.entities.is_empty());
         ticks(&mut world, 10);
         assert!(world.entities.is_empty());
+    }
+
+    #[test]
+    fn some_items_stay_forever() {
+        let mut world = TestWorld::new(&[]);
+        let at = |x| Vec3::new(x, GROUND + 0.5, 3.5);
+        let first = drop(&mut world, "stick", 1, at(3.5), STILL);
+        let second = drop(&mut world, "stick", 1, at(3.5), STILL);
+        let third = drop(&mut world, "stick", 1, at(9.5), STILL);
+        let entities = &mut world.entities;
+        entities.get_mut(&first).expect("it").age = FOREVER;
+        for item in [second, third] {
+            let item = entities.get_mut(&item).expect("it");
+            let Kind::Item { pickup_delay, .. } = &mut item.kind else {
+                panic!("no item");
+            };
+            *pickup_delay = NEVER;
+        }
+        ticks(&mut world, 5000);
+        // Nobody is taken in by another one.
+        assert_eq!(world.entities.len(), 3);
+        assert_eq!(world.entities[&first].age, FOREVER);
+        for item in [second, third] {
+            let is_locked = |kind: &Kind| matches!(kind, Kind::Item { pickup_delay, .. } if *pickup_delay == NEVER);
+            assert!(is_locked(&world.entities[&item].kind));
+        }
+        // They fall like all others.
+        world.change_block(BlockPos::new(3, -61, 3), BlockState::AIR);
+        ticks(&mut world, 1100);
+        assert_eq!(world.entities.len(), 1);
+        assert!(world.entities[&first].position.y < GROUND);
     }
 
     #[test]

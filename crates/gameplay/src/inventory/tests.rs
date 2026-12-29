@@ -205,18 +205,19 @@ fn inventories_are_saved_like_in_vanilla() {
     assert_eq!(Vec::from_iter(equipment.keys()), ["head", "offhand"]);
     assert_eq!(saved["SelectedItemSlot"], Tag::Int(2));
 
-    let read = Inventory::from_nbt(&saved);
+    let read = Inventory::take_from(&mut saved);
     assert_eq!(read.slots, inventory.slots);
     assert_eq!(read.selected, 2);
+    assert!(saved.is_empty(), "{saved:?}");
 
-    // Slots that do not exist and other nonsense are left out.
+    // Slots that do not exist and other nonsense stay where they are.
     let wrong = |slot| {
         let mut stack = stack("stone", 1).to_nbt();
         stack.insert("Slot".into(), slot);
         Tag::Compound(stack)
     };
     let list = [Tag::Byte(36), Tag::Byte(-1), Tag::Int(0)].map(wrong);
-    let saved = Compound::from([
+    let mut saved = Compound::from([
         (
             "Inventory".into(),
             Tag::List([&list[..], &[Tag::Int(1)]].concat()),
@@ -224,9 +225,12 @@ fn inventories_are_saved_like_in_vanilla() {
         ("equipment".into(), Tag::Int(1)),
         ("SelectedItemSlot".into(), Tag::Int(-5)),
     ]);
-    let read = Inventory::from_nbt(&saved);
+    let before = saved.clone();
+    let read = Inventory::take_from(&mut saved);
     assert!(read.slots.iter().all(Option::is_none));
     assert_eq!(read.selected, 0);
+    assert_eq!(saved["Inventory"], before["Inventory"]);
+    assert_eq!(saved["equipment"], before["equipment"]);
 }
 
 /// The packets with the names of their kinds.

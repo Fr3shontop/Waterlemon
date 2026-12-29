@@ -110,8 +110,30 @@ impl PlayerPosition {
         }
     }
 
+    /// The place where a player was the last time. Returns `None` if nobody can
+    /// be there.
+    pub fn saved(position: Vec3, rotation: Rotation) -> Option<Self> {
+        let Vec3 { x, y, z } = position;
+        let is_valid = x.abs() <= MAX_HORIZONTAL
+            && z.abs() <= MAX_HORIZONTAL
+            && y.abs() <= MAX_VERTICAL
+            && rotation.yaw.is_finite()
+            && rotation.pitch.abs() <= 90.0;
+        is_valid.then(|| Self::new(position, rotation))
+    }
+
     pub fn position(&self) -> Vec3 {
         self.position
+    }
+
+    /// The distance since the start of the fall.
+    pub fn fallen(&self) -> f64 {
+        self.fallen
+    }
+
+    /// Goes on with a fall that was interrupted when the player left.
+    pub fn resume_fall(&mut self, fallen: f64) {
+        self.fallen = fallen.max(0.0);
     }
 
     pub fn rotation(&self) -> Rotation {
@@ -189,6 +211,10 @@ impl PlayerPosition {
             y: to.y.clamp(-MAX_VERTICAL, MAX_VERTICAL),
             z: to.z.clamp(-MAX_HORIZONTAL, MAX_HORIZONTAL),
         };
+        // The server cannot check anything there.
+        if !map.contains(BlockPos::from(to).into()) {
+            return Ok(Step::Rejected);
+        }
         let way = to - self.position;
         let length = way.length_squared().sqrt();
         if length > MAX_STEP.min(self.way_left) {
@@ -442,6 +468,11 @@ mod tests {
                 assert_eq!(go(&wall, at(from), way, game_mode), Step::Rejected);
             }
             assert_eq!(go(&wall, at(from), way, GameMode::Spectator), Step::Done);
+        }
+        // Out of the loaded part of the world
+        for game_mode in [SURVIVAL, GameMode::Spectator] {
+            assert_eq!(go(&[], at(47.0), way(0.9, 0.0), game_mode), Step::Done);
+            assert_eq!(go(&[], at(47.0), way(1.0, 0.0), game_mode), Step::Rejected);
         }
         assert_eq!(go(&wall, at(1.5), way(0.2, 0.0), SURVIVAL), Step::Done);
         assert_eq!(go(&wall, at(1.5), way(-2.0, 0.0), SURVIVAL), Step::Done);

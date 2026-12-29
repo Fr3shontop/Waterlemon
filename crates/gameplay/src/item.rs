@@ -91,7 +91,8 @@ impl Stack {
         self.damage < max
     }
 
-    /// Reads a saved stack. Returns `None` if the item is unknown.
+    /// Reads a saved stack. Returns `None` if the item is unknown or a number is
+    /// impossible.
     pub fn from_nbt(saved: &Compound) -> Option<Self> {
         let Some(Tag::String(name)) = saved.get("id") else {
             return None;
@@ -104,7 +105,7 @@ impl Stack {
         if let Some(Tag::Compound(components)) = saved.get("components") {
             let mut other = components.clone();
             if let Some(Tag::Int(damage)) = other.remove(DAMAGE) {
-                stack.damage = u16::try_from(damage).unwrap_or_default();
+                stack.damage = u16::try_from(damage).ok()?;
             }
             if !other.is_empty() {
                 stack.other = Some(Arc::new(other));
@@ -184,11 +185,19 @@ mod tests {
                 ("count".into(), Tag::Int(count)),
             ])
         };
+        let damaged = |damage| {
+            let damage = Compound::from([(DAMAGE.into(), Tag::Int(damage))]);
+            let mut item = item("minecraft:bow", 1);
+            item.insert("components".into(), Tag::Compound(damage));
+            item
+        };
         for saved in [
             item("minecraft:unknown", 1),
             item("minecraft:stone", 0),
             item("minecraft:stone", -1),
             item("minecraft:stone", 1000),
+            damaged(-1),
+            damaged(70_000),
             Compound::new(),
         ] {
             assert_eq!(Stack::from_nbt(&saved), None);

@@ -25,6 +25,7 @@ mod combat;
 mod digging;
 mod items;
 mod placing;
+mod saving;
 mod tracking;
 
 /// The client gets one more chunk in every direction.
@@ -33,6 +34,8 @@ const VISIBLE: usize = 25;
 /// And again one more has to be loaded.
 const LOADED: usize = 49;
 const SPAWN: BlockPos = BlockPos { x: 0, y: -60, z: 0 };
+/// The chunk of the spawn point
+const HERE: ChunkPos = ChunkPos { x: 0, z: 0 };
 
 /// A game whose ticks happen only when the test wants them.
 struct World {
@@ -676,7 +679,7 @@ fn time_goes_on_and_is_corrected_every_second() {
 }
 
 #[test]
-fn player_enters_even_if_the_spawn_cannot_be_loaded() {
+fn session_ends_if_no_place_can_be_loaded() {
     let dir = tempfile::tempdir().expect("a writable directory");
     let mut world = World::open(dir.path());
     // A directory in place of the region file.
@@ -685,7 +688,8 @@ fn player_enters_even_if_the_spawn_cannot_be_loaded() {
 
     let mut client = world.knock(1);
     world.run(&mut client, |client| !client.received.is_empty());
-    assert_eq!(world.game.players.len(), 1);
+    assert_eq!(client.reason_to_leave(), Some(NO_PLACE));
+    assert!(world.game.players.is_empty());
 }
 
 #[test]

@@ -17,7 +17,7 @@ pub use generate::Generator;
 pub use light::{Light, LightKind};
 pub use map::ChunkMap;
 pub use palette::Palette;
-pub use storage::{Level, Loaded, Storage, StorageError};
+pub use storage::{Level, Loaded, LoadedPlayer, Storage, StorageError, Unsaved, Unusable};
 
 /// A space with its own chunks, described by a vanilla dimension type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

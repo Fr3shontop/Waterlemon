@@ -7,42 +7,41 @@
 mod anvil;
 mod files;
 mod level;
+mod players;
 mod region;
+mod regions;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs::{self, File};
-use std::io::{self, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::thread::{self, JoinHandle};
-use std::time::{SystemTime, UNIX_EPOCH};
 
-use tracing::{debug, error, info, warn};
+use tracing::{error, info, warn};
+use uuid::Uuid;
 use waterlemon_common::ChunkPos;
-use waterlemon_nbt::{ReadError, read_file, write_file};
+use waterlemon_nbt::Compound;
 
-use self::anvil::{ChunkError, Decoded};
-use self::region::{Region, RegionError, RegionPos};
+use self::anvil::Decoded;
+use self::region::RegionPos;
+use self::regions::Regions;
 use crate::{Chunk, Dimension, Generator};
 
 pub use self::level::{Level, StorageError};
 
+/// The other dimensions are not supported yet.
 const DIMENSION: Dimension = Dimension::OVERWORLD;
 const MAX_THREADS: usize = 4;
 /// Requests that wait for one thread.
 const MAX_JOBS: usize = 1024;
-/// Loaded chunks that wait for the game.
+/// Loaded chunks or players that wait for the game.
 const MAX_LOADED: usize = 256;
-/// Open files per thread.
-const MAX_OPEN_REGIONS: usize = 64;
-/// Chunks per thread that stay in memory because the disk does not work. After
+/// Things per thread that stay in memory because the disk does not work. After
 /// that no other chunks are loaded.
 const MAX_UNSAVED: usize = 4096;
-/// The memory that the values of a chunk may take. Chests full of books can
-/// make chunks large.
-const MAX_CHUNK_MEMORY: usize = 256 * 1024 * 1024;
 
 /// The answer to [`Storage::load`].
 #[derive(Debug)]
@@ -50,18 +49,39 @@ pub struct Loaded {
     pub pos: ChunkPos,
     /// `None` if the chunk cannot be read. The reason is in the log.
     pub chunk: Option<Arc<Chunk>>,
+    /// The entities in the chunk as they were saved
+    pub entities: Vec<Compound>,
     /// The chunk is not on the disk yet.
     pub is_new: bool,
 }
 
-/// Chunks that have to be saved.
-type Chunks = Vec<(ChunkPos, Arc<Chunk>)>;
+/// The answer to [`Storage::load_player`].
+#[derive(Debug)]
+pub struct LoadedPlayer {
+    pub id: Uuid,
+    /// `None` for a new player
+    pub data: Result<Option<Compound>, Unusable>,
+}
+
+/// There is saved data, but it cannot be read. The reason is in the log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unusable;
+
+/// Something that is not on the disk in its current form.
+#[derive(Debug, Clone)]
+pub enum Unsaved {
+    Chunk(ChunkPos, Arc<Chunk>),
+    /// All entities in a chunk
+    Entities(ChunkPos, Vec<Compound>),
+    Player(Uuid, Compound),
+}
 
 /// An open world. No other server can open it at the same time.
 #[derive(Debug)]
 pub struct Storage {
     threads: Vec<(SyncSender<Job>, JoinHandle<usize>)>,
     loaded: Receiver<Loaded>,
+    players: Receiver<LoadedPlayer>,
     is_closing: Arc<AtomicBool>,
     dir: PathBuf,
     /// Locked as long as it is open. The threads may still write after the
@@ -71,8 +91,9 @@ pub struct Storage {
 
 enum Job {
     Load(ChunkPos),
+    LoadPlayer(Uuid),
     /// With the age of the world.
-    Save(Chunks, i64),
+    Save(Vec<Unsaved>, i64),
     SaveLevel(Box<Level>),
 }
 
@@ -92,30 +113,37 @@ impl Storage {
                 level
             }
         };
-        let regions = region_dir(dir);
-        fs::create_dir_all(&regions).map_err(StorageError::io(&regions))?;
+        let blocks = directory(dir, "region");
+        let entities = directory(dir, "entities");
+        let player_dir = players::directory(dir);
+        for dir in [&blocks, &entities, &player_dir] {
+            fs::create_dir_all(dir).map_err(StorageError::io(dir))?;
+        }
 
         let cores = thread::available_parallelism().map_or(1, usize::from);
-        let (results, loaded) = sync_channel(MAX_LOADED);
+        let (chunk_results, loaded) = sync_channel(MAX_LOADED);
+        let (player_results, players) = sync_channel(MAX_LOADED);
         let is_closing = Arc::new(AtomicBool::new(false));
         let threads = (0..cores.min(MAX_THREADS))
             .map(|number| {
                 let (sender, jobs) = sync_channel(MAX_JOBS);
                 let worker = Worker {
                     world: dir.to_owned(),
-                    dir: regions.clone(),
+                    player_dir: player_dir.clone(),
                     generator: level.generator,
                     is_closing: Arc::clone(&is_closing),
-                    regions: HashMap::new(),
-                    unsaved: HashMap::new(),
-                    lossy: HashMap::new(),
-                    reported: HashSet::new(),
+                    loaded: chunk_results.clone(),
+                    loaded_players: player_results.clone(),
+                    blocks: Regions::new(blocks.clone(), "blocks"),
+                    entities: Regions::new(entities.clone(), "entities"),
+                    unsaved_blocks: HashMap::new(),
+                    unsaved_entities: HashMap::new(),
+                    unsaved_players: HashMap::new(),
                     _lock: Arc::clone(&lock),
                 };
-                let results = results.clone();
                 let thread = thread::Builder::new()
                     .name(format!("world-{number}"))
-                    .spawn(move || worker.run(&jobs, &results))
+                    .spawn(move || worker.run(&jobs))
                     .map_err(StorageError::io(dir))?;
                 Ok((sender, thread))
             })
@@ -123,6 +151,7 @@ impl Storage {
         let storage = Self {
             threads,
             loaded,
+            players,
             is_closing,
             dir: dir.to_owned(),
             lock,
@@ -131,9 +160,13 @@ impl Storage {
     }
 
     /// The thread that a region belongs to. Neighbours have different ones.
-    fn thread_of(&self, region: RegionPos) -> usize {
+    fn thread_of_region(&self, region: RegionPos) -> usize {
         let number = region.x.wrapping_add(region.z.wrapping_mul(2));
         number.rem_euclid(self.threads.len() as i32) as usize
+    }
+
+    fn thread_of_player(&self, id: Uuid) -> usize {
+        (id.as_u128() % self.threads.len() as u128) as usize
     }
 
     fn send(&self, thread: usize, job: Job) -> Result<(), Job> {
@@ -147,7 +180,7 @@ impl Storage {
     /// [`Self::loaded`]. Returns `false` if there are too many requests.
     #[must_use]
     pub fn load(&self, chunk: ChunkPos) -> bool {
-        self.send(self.thread_of(chunk.into()), Job::Load(chunk))
+        self.send(self.thread_of_region(chunk.into()), Job::Load(chunk))
             .is_ok()
     }
 
@@ -156,26 +189,45 @@ impl Storage {
         self.loaded.try_recv().ok()
     }
 
-    /// Asks to save chunks. `time` is the age of the world. Returns the chunks
-    /// for which there are too many requests.
+    /// Asks for the data of a player, which is then returned by
+    /// [`Self::loaded_player`]. Returns `false` if there are too many requests.
     #[must_use]
-    pub fn save(&self, chunks: Chunks, time: i64) -> Chunks {
+    pub fn load_player(&self, id: Uuid) -> bool {
+        self.send(self.thread_of_player(id), Job::LoadPlayer(id))
+            .is_ok()
+    }
+
+    /// Returns a player who was requested and is ready.
+    pub fn loaded_player(&self) -> Option<LoadedPlayer> {
+        self.players.try_recv().ok()
+    }
+
+    /// Asks to save something. `time` is the age of the world. Returns that for
+    /// which there are too many requests.
+    #[must_use]
+    pub fn save(&self, unsaved: Vec<Unsaved>, time: i64) -> Vec<Unsaved> {
         let mut rejected = Vec::new();
-        for (thread, chunks) in self.split(chunks).into_iter().enumerate() {
-            if !chunks.is_empty()
-                && let Err(Job::Save(chunks, _)) = self.send(thread, Job::Save(chunks, time))
+        for (thread, unsaved) in self.split(unsaved).into_iter().enumerate() {
+            if !unsaved.is_empty()
+                && let Err(Job::Save(unsaved, _)) = self.send(thread, Job::Save(unsaved, time))
             {
-                rejected.extend(chunks);
+                rejected.extend(unsaved);
             }
         }
         rejected
     }
 
-    /// Distributes chunks to the threads.
-    fn split(&self, chunks: Chunks) -> Vec<Chunks> {
+    /// Distributes work to the threads.
+    fn split(&self, unsaved: Vec<Unsaved>) -> Vec<Vec<Unsaved>> {
         let mut parts: Vec<_> = self.threads.iter().map(|_| Vec::new()).collect();
-        for chunk in chunks {
-            parts[self.thread_of(chunk.0.into())].push(chunk);
+        for unsaved in unsaved {
+            let thread = match &unsaved {
+                Unsaved::Chunk(pos, _) | Unsaved::Entities(pos, _) => {
+                    self.thread_of_region((*pos).into())
+                }
+                Unsaved::Player(id, _) => self.thread_of_player(*id),
+            };
+            parts[thread].push(unsaved);
         }
         parts
     }
@@ -191,46 +243,47 @@ impl Storage {
     }
 
     /// Saves everything that is left and waits for the disk.
-    pub fn close(self, chunks: Chunks, level: &Level) -> Result<(), StorageError> {
+    pub fn close(self, unsaved: Vec<Unsaved>, level: &Level) -> Result<(), StorageError> {
         // Nobody needs the requested chunks any more.
         self.is_closing.store(true, Ordering::Relaxed);
-        let parts = self.split(chunks);
+        let parts = self.split(unsaved);
         let Self {
             threads,
             loaded,
+            players,
             is_closing: _,
             dir,
             lock,
         } = self;
-        // Without a receiver, no thread waits for a place in this queue.
-        drop(loaded);
-        let mut unsaved = 0;
+        // Without a receiver, no thread waits for a place in these queues.
+        drop((loaded, players));
+        let mut lost = 0;
         let mut handles = Vec::new();
-        for ((jobs, thread), chunks) in threads.into_iter().zip(parts) {
-            let count = chunks.len();
+        for ((jobs, thread), unsaved) in threads.into_iter().zip(parts) {
+            let count = unsaved.len();
             // Waits for a place in the queue. Fails only after a panic.
-            if jobs.send(Job::Save(chunks, level.time)).is_err() {
-                unsaved += count;
+            if jobs.send(Job::Save(unsaved, level.time)).is_err() {
+                lost += count;
             }
             // The thread ends after the last job, because `jobs` is dropped.
             handles.push(thread);
         }
         for thread in handles {
-            unsaved += thread.join().unwrap_or(1);
+            lost += thread.join().unwrap_or(1);
         }
         level.save(&dir)?;
         drop(lock);
-        if unsaved > 0 {
-            return Err(StorageError::Unsaved(unsaved));
+        if lost > 0 {
+            return Err(StorageError::Unsaved(lost));
         }
         Ok(())
     }
 }
 
-/// Where vanilla keeps the region files of the dimension.
-fn region_dir(world: &Path) -> PathBuf {
+/// Where vanilla keeps a kind of files for the dimension.
+fn directory(world: &Path, name: &str) -> PathBuf {
     let dimension = DIMENSION.name.replace(':', "/");
-    world.join("dimensions").join(dimension).join("region")
+    world.join("dimensions").join(dimension).join(name)
 }
 
 /// Makes sure that the world is not opened twice.
@@ -253,86 +306,52 @@ fn lock(dir: &Path) -> Result<File, StorageError> {
     Ok(file)
 }
 
-/// Why a saved chunk cannot be used.
-enum Failure {
-    /// Nobody can read it any more, so a new chunk may replace it.
-    Damaged(String),
-    /// Another program or a later attempt may be able to read it, so it must
-    /// not be replaced.
-    Unusable(String),
-}
-
-impl From<io::Error> for Failure {
-    fn from(error: io::Error) -> Self {
-        Self::Unusable(error.to_string())
-    }
-}
-
-impl From<RegionError> for Failure {
-    fn from(error: RegionError) -> Self {
-        match error {
-            RegionError::Io(_) | RegionError::UnsupportedCompression(_) | RegionError::TooLarge => {
-                Self::Unusable(error.to_string())
-            }
-            RegionError::InvalidLocation
-            | RegionError::InvalidLength
-            | RegionError::UnknownCompression(_)
-            | RegionError::InvalidData(_)
-            | RegionError::MissingFile(_) => Self::Damaged(error.to_string()),
-        }
-    }
-}
-
-impl From<ReadError> for Failure {
-    fn from(error: ReadError) -> Self {
-        match error {
-            ReadError::TooLarge { .. } => Self::Unusable(error.to_string()),
-            _ => Self::Damaged(error.to_string()),
-        }
-    }
-}
-
-impl From<ChunkError> for Failure {
-    fn from(error: ChunkError) -> Self {
-        match error {
-            ChunkError::Version(_) => Self::Unusable(error.to_string()),
-            _ => Self::Damaged(error.to_string()),
-        }
-    }
-}
-
 struct Worker {
     world: PathBuf,
-    /// The directory of the region files.
-    dir: PathBuf,
+    player_dir: PathBuf,
     generator: Generator,
     is_closing: Arc<AtomicBool>,
-    regions: HashMap<RegionPos, Region>,
+    loaded: SyncSender<Loaded>,
+    loaded_players: SyncSender<LoadedPlayer>,
+    blocks: Regions,
+    entities: Regions,
     /// Chunks that are not on the disk yet, with the age of the world.
-    unsaved: HashMap<ChunkPos, (Arc<Chunk>, i64)>,
-    /// Regions in which something gets lost when a chunk is saved, and whether
-    /// there is a copy already.
-    lossy: HashMap<RegionPos, bool>,
-    /// Regions with unusable chunks that are already in the log.
-    reported: HashSet<RegionPos>,
+    unsaved_blocks: HashMap<ChunkPos, (Arc<Chunk>, i64)>,
+    unsaved_entities: HashMap<ChunkPos, Vec<Compound>>,
+    unsaved_players: HashMap<Uuid, Compound>,
     _lock: Arc<File>,
 }
 
 impl Worker {
-    /// Returns the number of chunks that could not be saved.
-    fn run(mut self, jobs: &Receiver<Job>, results: &SyncSender<Loaded>) -> usize {
+    /// Returns the number of things that could not be saved.
+    fn run(mut self, jobs: &Receiver<Job>) -> usize {
         while let Ok(job) = jobs.recv() {
+            let is_closing = self.is_closing.load(Ordering::Relaxed);
             match job {
-                Job::Load(_) if self.is_closing.load(Ordering::Relaxed) => {}
+                Job::Load(_) | Job::LoadPlayer(_) if is_closing => {}
                 Job::Load(pos) => {
                     let loaded = self.load(pos);
                     // Fails only when the server stops.
-                    let _ = results.send(loaded);
+                    let _ = self.loaded.send(loaded);
                 }
-                Job::Save(chunks, time) => {
-                    let chunks = chunks.into_iter();
-                    self.unsaved
-                        .extend(chunks.map(|(pos, chunk)| (pos, (chunk, time))));
+                Job::LoadPlayer(id) => {
+                    let data = self.load_player(id);
+                    let _ = self.loaded_players.send(LoadedPlayer { id, data });
+                }
+                Job::Save(unsaved, time) => {
+                    for unsaved in unsaved {
+                        match unsaved {
+                            Unsaved::Chunk(pos, chunk) => {
+                                self.unsaved_blocks.insert(pos, (chunk, time));
+                            }
+                            Unsaved::Entities(pos, entities) => {
+                                self.unsaved_entities.insert(pos, entities);
+                            }
+                            Unsaved::Player(id, data) => {
+                                self.unsaved_players.insert(id, data);
+                            }
+                        }
+                    }
                     self.save();
                 }
                 Job::SaveLevel(level) => {
@@ -342,141 +361,99 @@ impl Worker {
                 }
             }
         }
-        self.unsaved.len()
+        self.unsaved()
+    }
+
+    fn unsaved(&self) -> usize {
+        self.unsaved_blocks.len() + self.unsaved_entities.len() + self.unsaved_players.len()
     }
 
     fn load(&mut self, pos: ChunkPos) -> Loaded {
-        let loaded = |chunk| Loaded {
-            pos,
-            chunk,
-            is_new: false,
+        let is_possible = self.unsaved_blocks.contains_key(&pos) || self.unsaved() < MAX_UNSAVED;
+        let blocks = is_possible.then(|| self.load_blocks(pos).ok()).flatten();
+        // Without its entities, the chunk must not be saved again.
+        let content = blocks.and_then(|blocks| Some((blocks, self.load_entities(pos).ok()?)));
+        match content {
+            Some(((chunk, is_new), entities)) => Loaded {
+                pos,
+                chunk: Some(chunk),
+                entities,
+                is_new,
+            },
+            None => Loaded {
+                pos,
+                chunk: None,
+                entities: Vec::new(),
+                is_new: false,
+            },
+        }
+    }
+
+    /// Returns the chunk and whether it is not on the disk yet.
+    fn load_blocks(&mut self, pos: ChunkPos) -> Result<(Arc<Chunk>, bool), Unusable> {
+        if let Some((chunk, _)) = self.unsaved_blocks.get(&pos) {
+            return Ok((Arc::clone(chunk), false));
+        }
+        let decode = |nbt| anvil::decode(nbt, pos, DIMENSION);
+        let Some(Decoded { chunk, unknown }) = self.blocks.load(pos, decode)?.flatten() else {
+            return Ok((Arc::new(self.generator.generate(pos)), true));
         };
-        if let Some((chunk, _)) = self.unsaved.get(&pos) {
-            return loaded(Some(Arc::clone(chunk)));
+        if !unknown.is_empty() {
+            let names = anvil::shorten(&unknown);
+            warn!(chunk = ?pos, names, "replaced unknown blocks or biomes");
+            self.blocks.will_lose_something(pos);
         }
-        if self.unsaved.len() >= MAX_UNSAVED {
-            return loaded(None);
-        }
-        let region = RegionPos::from(pos);
-        match self.read(pos) {
-            Ok(Some(Decoded { chunk, unknown })) => {
-                if !unknown.is_empty() {
-                    let names = anvil::shorten(&unknown);
-                    warn!(chunk = ?pos, names, "replaced unknown blocks or biomes");
-                    self.lossy.entry(region).or_insert(false);
-                }
-                return loaded(Some(Arc::new(chunk)));
-            }
-            Ok(None) => {}
-            Err(Failure::Damaged(reason)) => {
-                error!(chunk = ?pos, reason, "replaced a damaged chunk by a new one");
-                self.lossy.entry(region).or_insert(false);
-            }
-            Err(Failure::Unusable(reason)) => {
-                // There may be thousands, e.g. in a world of another version.
-                if self.reported.insert(region) {
-                    let region = region.path(&self.dir);
-                    error!(
-                        region = %region.display(), chunk = ?pos, reason,
-                        "chunks cannot be loaded, showing only the first one of this region"
-                    );
-                } else {
-                    debug!(chunk = ?pos, reason, "a chunk cannot be loaded");
-                }
-                return loaded(None);
-            }
-        }
-        Loaded {
-            pos,
-            chunk: Some(Arc::new(self.generator.generate(pos))),
-            is_new: true,
-        }
+        Ok((Arc::new(chunk), false))
     }
 
-    /// Returns `None` if the chunk does not exist yet.
-    fn read(&mut self, pos: ChunkPos) -> Result<Option<Decoded>, Failure> {
-        let region = RegionPos::from(pos);
-        if !self.regions.contains_key(&region) && !region.path(&self.dir).try_exists()? {
-            return Ok(None);
+    fn load_entities(&mut self, pos: ChunkPos) -> Result<Vec<Compound>, Unusable> {
+        if let Some(entities) = self.unsaved_entities.get(&pos) {
+            return Ok(entities.clone());
         }
-        let Some(data) = self.open(region)?.read(pos)? else {
-            return Ok(None);
-        };
-        let nbt = read_file(&mut &data[..], MAX_CHUNK_MEMORY)?;
-        Ok(anvil::decode(nbt, pos, DIMENSION)?)
+        let decode = |nbt| anvil::decode_entities(nbt, pos);
+        Ok(self.entities.load(pos, decode)?.unwrap_or_default())
     }
 
-    fn open(&mut self, pos: RegionPos) -> io::Result<&mut Region> {
-        if !self.regions.contains_key(&pos) {
-            let region = Region::open(&self.dir, pos)?;
-            if region.is_list_lost() && !self.lossy.contains_key(&pos) {
-                let path = pos.path(&self.dir);
-                error!(region = %path.display(), "the list of the saved chunks is lost");
-                self.lossy.insert(pos, false);
-            }
-            if self.regions.len() >= MAX_OPEN_REGIONS
-                && let Some(other) = self.regions.keys().next().copied()
-            {
-                self.regions.remove(&other);
-            }
-            self.regions.insert(pos, region);
+    fn load_player(&self, id: Uuid) -> Result<Option<Compound>, Unusable> {
+        if let Some(data) = self.unsaved_players.get(&id) {
+            return Ok(Some(data.clone()));
         }
-        self.regions
-            .get_mut(&pos)
-            .ok_or_else(|| io::Error::other("the region was just opened"))
+        players::load(&self.player_dir, id).map_err(|error| {
+            let error = with_causes(&error);
+            error!(player = %id, error, "a player cannot be loaded");
+            Unusable
+        })
     }
 
-    /// Writes all chunks that are not on the disk yet.
+    /// Writes everything that is not on the disk yet.
     fn save(&mut self) {
-        let positions = self.unsaved.keys().copied();
-        let regions: HashSet<_> = positions.map(RegionPos::from).collect();
-        for region in regions {
-            if let Err(error) = self.save_region(region) {
-                let path = region.path(&self.dir);
-                error!(region = %path.display(), %error, "chunks were not saved, trying again later");
-                // The state of the file is not known.
-                self.regions.remove(&region);
+        let blocks = &mut self.unsaved_blocks;
+        for region in regions::all(blocks.keys()) {
+            let chunks = blocks
+                .iter()
+                .filter(|(pos, _)| RegionPos::from(**pos) == region)
+                .map(|(pos, (chunk, time))| (*pos, Some(anvil::encode(chunk, *pos, *time))));
+            for pos in self.blocks.save(region, chunks) {
+                blocks.remove(&pos);
             }
         }
-    }
-
-    fn save_region(&mut self, region: RegionPos) -> io::Result<()> {
-        // Notices whether the region is lossy.
-        self.open(region)?;
-        self.keep_copy(region)?;
-        let mut chunks = Vec::new();
-        for (pos, (chunk, time)) in &self.unsaved {
-            if RegionPos::from(*pos) != region {
-                continue;
-            }
-            let mut data = Vec::new();
-            match write_file(&anvil::encode(chunk, *pos, *time), &mut data) {
-                Ok(()) => chunks.push((*pos, region::compress(&data)?)),
-                Err(error) => error!(chunk = ?pos, %error, "a chunk cannot be saved"),
+        let entities = &mut self.unsaved_entities;
+        for region in regions::all(entities.keys()) {
+            let chunks = entities
+                .iter()
+                .filter(|(pos, _)| RegionPos::from(**pos) == region)
+                .map(|(pos, entities)| (*pos, anvil::encode_entities(entities, *pos)));
+            for pos in self.entities.save(region, chunks) {
+                entities.remove(&pos);
             }
         }
-        self.open(region)?.write(&chunks)?;
-        for (pos, _) in chunks {
-            self.unsaved.remove(&pos);
-        }
-        Ok(())
-    }
-
-    /// Copies a lossy region before the first chunk in it is replaced.
-    fn keep_copy(&mut self, region: RegionPos) -> io::Result<()> {
-        if self.lossy.get(&region) != Some(&false) {
-            return Ok(());
-        }
-        let path = region.path(&self.dir);
-        let since_1970 = SystemTime::now().duration_since(UNIX_EPOCH);
-        let time = since_1970.map_or(0, |time| time.as_secs());
-        let copy = path.with_added_extension(format!("damaged-{time}"));
-        fs::copy(&path, &copy)?;
-        File::options().write(true).open(&copy)?.sync_all()?;
-        files::sync_directory(&self.dir)?;
-        warn!(copy = %copy.display(), "kept a copy of a damaged region file");
-        self.lossy.insert(region, true);
-        Ok(())
+        self.unsaved_players.retain(|id, data| {
+            let result = players::save(&self.player_dir, *id, data);
+            if let Err(error) = &result {
+                error!(player = %id, %error, "a player was not saved, trying again later");
+            }
+            result.is_err()
+        });
     }
 }
 
@@ -505,8 +482,11 @@ mod tests {
 
     use proptest::prelude::*;
     use tempfile::TempDir;
-    use waterlemon_nbt::{Compound, Tag};
+    use waterlemon_common::TARGET_VERSION;
+    use waterlemon_nbt::{Tag, read_file, write_file};
 
+    use super::region::Region;
+    use super::regions::MAX_CHUNK_MEMORY;
     use super::*;
     use crate::BlockState;
 
@@ -538,10 +518,10 @@ mod tests {
     }
 
     /// A flat chunk that differs from all generated ones.
-    fn marked(pos: ChunkPos) -> (ChunkPos, Arc<Chunk>) {
+    fn marked(pos: ChunkPos) -> Unsaved {
         let mut chunk = Generator::Flat.generate(pos);
         chunk.set_block(1, 300, 2, BlockState::STONE);
-        (pos, Arc::new(chunk))
+        Unsaved::Chunk(pos, Arc::new(chunk))
     }
 
     fn is_marked(loaded: &Loaded) -> bool {
@@ -562,13 +542,46 @@ mod tests {
         dir
     }
 
+    fn blocks_dir(dir: &TempDir) -> PathBuf {
+        directory(dir.path(), "region")
+    }
+
+    fn entities_dir(dir: &TempDir) -> PathBuf {
+        directory(dir.path(), "entities")
+    }
+
+    fn entity(name: &str) -> Compound {
+        Compound::from([("id".into(), Tag::String(name.into()))])
+    }
+
+    fn player_file(dir: &TempDir, id: Uuid) -> PathBuf {
+        dir.path().join(format!("players/data/{id}.dat"))
+    }
+
+    /// Waits for the data of a player.
+    fn load_player(storage: &Storage, id: Uuid) -> LoadedPlayer {
+        assert!(storage.load_player(id));
+        let loaded = storage.players.recv_timeout(Duration::from_secs(20));
+        let loaded = loaded.expect("an answer");
+        assert_eq!(loaded.id, id);
+        loaded
+    }
+
+    fn player(health: f32) -> Compound {
+        let version = Tag::Int(TARGET_VERSION.data_version);
+        Compound::from([
+            ("DataVersion".into(), version),
+            ("Health".into(), Tag::Float(health)),
+        ])
+    }
+
     fn region_file(dir: &TempDir) -> PathBuf {
-        RegionPos { x: 0, z: 0 }.path(&region_dir(dir.path()))
+        RegionPos { x: 0, z: 0 }.path(&blocks_dir(dir))
     }
 
     /// The content of the copies of damaged region files.
     fn copies(dir: &TempDir) -> Vec<Vec<u8>> {
-        fs::read_dir(region_dir(dir.path()))
+        fs::read_dir(blocks_dir(dir))
             .expect("a directory")
             .map(|entry| entry.expect("a file").path())
             .filter(|path| path.to_string_lossy().contains(".mca.damaged-"))
@@ -577,16 +590,15 @@ mod tests {
     }
 
     /// Saves a changed form of chunk A.
-    fn rewrite(dir: &TempDir, change: impl FnOnce(&mut Compound)) {
-        let mut region =
-            Region::open(&region_dir(dir.path()), RegionPos::from(A)).expect("a region file");
+    fn rewrite(regions: &Path, change: impl FnOnce(&mut Compound)) {
+        let mut region = Region::open(regions, RegionPos::from(A)).expect("a region file");
         let data = region.read(A).expect("valid").expect("saved");
         let mut nbt = read_file(&mut &data[..], MAX_CHUNK_MEMORY).expect("valid");
         change(&mut nbt);
         let mut data = Vec::new();
         write_file(&nbt, &mut data).expect("valid");
         let data = region::compress(&data).expect("memory");
-        region.write(&[(A, data)]).expect("a writable file");
+        region.write(&[(A, Some(data))]).expect("a writable file");
     }
 
     #[test]
@@ -693,7 +705,7 @@ mod tests {
         assert!(storage.save(vec![marked(A)], 0).is_empty());
         // The chunk comes after everything before it is done.
         assert!(is_marked(&load(&storage, A)));
-        let regions = region_dir(dir.path());
+        let regions = blocks_dir(&dir);
         let files = fs::read_dir(regions).expect("a directory");
         let copy = files
             .map(|entry| entry.expect("a file").path())
@@ -743,7 +755,7 @@ mod tests {
     #[test]
     fn chunks_of_other_versions_are_not_touched() {
         let dir = world(&[A, B]);
-        rewrite(&dir, |nbt| {
+        rewrite(&blocks_dir(&dir), |nbt| {
             nbt.insert("DataVersion".into(), Tag::Int(4000));
         });
 
@@ -755,7 +767,7 @@ mod tests {
             .expect("a working disk");
 
         let mut region =
-            Region::open(&region_dir(dir.path()), RegionPos::from(A)).expect("a region file");
+            Region::open(&blocks_dir(&dir), RegionPos::from(A)).expect("a region file");
         let data = region.read(A).expect("valid").expect("still there");
         let nbt = read_file(&mut &data[..], MAX_CHUNK_MEMORY).expect("valid");
         assert_eq!(nbt.get("DataVersion"), Some(&Tag::Int(4000)));
@@ -764,7 +776,7 @@ mod tests {
     #[test]
     fn unknown_blocks_are_copied_before_they_get_lost() {
         let dir = world(&[A]);
-        rewrite(&dir, |nbt| {
+        rewrite(&blocks_dir(&dir), |nbt| {
             let palette = Tag::List(vec![Tag::String("mod:machine".into())]);
             let blocks = Tag::Compound(Compound::from([("palette".into(), palette)]));
             let section =
@@ -779,7 +791,7 @@ mod tests {
         let chunk = loaded.chunk.expect("a chunk");
         assert_eq!(chunk.block(0, 0, 0), Some(BlockState::AIR));
         storage
-            .close(vec![(A, chunk)], &level)
+            .close(vec![Unsaved::Chunk(A, chunk)], &level)
             .expect("a working disk");
 
         assert_eq!(copies(&dir), [before]);
@@ -800,6 +812,177 @@ mod tests {
         fs::remove_dir(&path).expect("an empty directory");
         storage.close(Vec::new(), &level).expect("a working disk");
         assert!(is_marked(&look(&dir, A)));
+    }
+
+    #[test]
+    fn entities_are_saved_next_to_their_chunks() {
+        let dir = test_dir();
+        let (storage, level) = open(&dir);
+        assert_eq!(load(&storage, A).entities, []);
+        let entities = vec![entity("minecraft:item"), entity("minecraft:cow")];
+        let unsaved = vec![marked(A), Unsaved::Entities(A, entities.clone())];
+        assert!(storage.save(unsaved, 0).is_empty());
+        assert_eq!(load(&storage, A).entities, entities);
+        storage.close(Vec::new(), &level).expect("a working disk");
+        let loaded = look(&dir, A);
+        assert!(is_marked(&loaded));
+        assert_eq!(loaded.entities, entities);
+
+        let read = || {
+            let region = Region::open(&entities_dir(&dir), RegionPos::from(A));
+            region.expect("a region file").read(A).expect("valid data")
+        };
+        let data = read().expect("saved entities");
+        let nbt = read_file(&mut &data[..], MAX_CHUNK_MEMORY).expect("valid");
+        let version = Tag::Int(TARGET_VERSION.data_version);
+        assert_eq!(nbt.get("DataVersion"), Some(&version));
+        assert_eq!(nbt.get("Position"), Some(&Tag::IntArray(vec![0, 0])));
+
+        // Vanilla does not keep empty lists either.
+        let (storage, level) = open(&dir);
+        storage
+            .close(vec![Unsaved::Entities(A, Vec::new())], &level)
+            .expect("a working disk");
+        assert_eq!(look(&dir, A).entities, []);
+        assert_eq!(read(), None);
+    }
+
+    #[test]
+    fn damaged_entities_are_copied_before_they_get_lost() {
+        for (change, is_usable) in [
+            (("Position", Tag::IntArray(vec![0, 1])), true),
+            (("Entities", Tag::Int(3)), true),
+            (("DataVersion", Tag::Int(4000)), false),
+        ] {
+            let dir = test_dir();
+            let (storage, level) = open(&dir);
+            let entities = Unsaved::Entities(A, vec![entity("minecraft:cow")]);
+            storage
+                .close(vec![marked(A), entities.clone()], &level)
+                .expect("a working disk");
+            rewrite(&entities_dir(&dir), |nbt| {
+                nbt.insert(change.0.into(), change.1.clone());
+            });
+
+            let (storage, level) = open(&dir);
+            let loaded = load(&storage, A);
+            assert_eq!(loaded.chunk.is_some(), is_usable, "{change:?}");
+            assert_eq!(loaded.entities, []);
+            let unsaved = if is_usable { vec![entities] } else { vec![] };
+            storage.close(unsaved, &level).expect("a working disk");
+            let files = fs::read_dir(entities_dir(&dir)).expect("a directory");
+            assert_eq!(files.count(), 1 + usize::from(is_usable));
+        }
+    }
+
+    #[test]
+    fn players_are_the_same_after_a_restart() {
+        let dir = test_dir();
+        let (storage, level) = open(&dir);
+        let id = Uuid::from_u128(7);
+        let other = Uuid::from_u128(8);
+        assert_eq!(load_player(&storage, id).data, Ok(None));
+        assert!(
+            storage
+                .save(vec![Unsaved::Player(id, player(3.5))], 0)
+                .is_empty()
+        );
+        assert_eq!(load_player(&storage, id).data, Ok(Some(player(3.5))));
+        let last = vec![
+            Unsaved::Player(id, player(4.5)),
+            Unsaved::Player(other, player(1.0)),
+        ];
+        storage.close(last, &level).expect("a working disk");
+
+        let (storage, level) = open(&dir);
+        assert_eq!(load_player(&storage, id).data, Ok(Some(player(4.5))));
+        assert_eq!(load_player(&storage, other).data, Ok(Some(player(1.0))));
+        storage.close(Vec::new(), &level).expect("a working disk");
+        // The same names as in vanilla
+        assert!(player_file(&dir, id).is_file());
+        assert!(files::old(&player_file(&dir, id)).is_file());
+    }
+
+    #[test]
+    fn damaged_player_file_is_replaced_by_the_old_one() {
+        let dir = test_dir();
+        let id = Uuid::from_u128(7);
+        let path = player_file(&dir, id);
+        for health in [1.0, 2.0] {
+            let (storage, level) = open(&dir);
+            let unsaved = vec![Unsaved::Player(id, player(health))];
+            storage.close(unsaved, &level).expect("a working disk");
+        }
+        let copies = || {
+            let files = fs::read_dir(dir.path().join("players/data")).expect("a directory");
+            let paths = files.map(|file| file.expect("a file").path());
+            let copies = paths.filter(|path| path.to_string_lossy().contains("damaged-"));
+            copies
+                .map(|copy| fs::read(copy).expect("a file"))
+                .collect::<Vec<_>>()
+        };
+        fs::write(&path, b"damaged").expect("a writable file");
+        let (storage, level) = open(&dir);
+        assert_eq!(load_player(&storage, id).data, Ok(Some(player(1.0))));
+        assert_eq!(copies(), [b"damaged"]);
+        storage.close(Vec::new(), &level).expect("a working disk");
+
+        // Without any usable file it is a new player.
+        fs::write(files::old(&path), b"as well").expect("a writable file");
+        let (storage, level) = open(&dir);
+        assert_eq!(load_player(&storage, id).data, Ok(None));
+        storage.close(Vec::new(), &level).expect("a working disk");
+    }
+
+    #[test]
+    fn players_of_other_versions_are_not_touched() {
+        let dir = test_dir();
+        let (storage, level) = open(&dir);
+        let id = Uuid::from_u128(7);
+        let mut saved = player(3.0);
+        saved.insert("DataVersion".into(), Tag::Int(4000));
+        assert!(storage.save(vec![Unsaved::Player(id, saved)], 0).is_empty());
+        let (storage, level) = {
+            storage.close(Vec::new(), &level).expect("a working disk");
+            open(&dir)
+        };
+        let before = fs::read(player_file(&dir, id)).expect("a file");
+        assert_eq!(load_player(&storage, id).data, Err(Unusable));
+        storage.close(Vec::new(), &level).expect("a working disk");
+        assert_eq!(fs::read(player_file(&dir, id)).expect("a file"), before);
+    }
+
+    #[test]
+    fn players_and_entities_stay_in_memory_while_the_disk_does_not_work() {
+        let dir = test_dir();
+        let (storage, level) = open(&dir);
+        let id = Uuid::from_u128(7);
+        let region = RegionPos::from(A).path(&entities_dir(&dir));
+        let blocked = [files::new(&player_file(&dir, id)), region];
+        for path in &blocked {
+            fs::create_dir_all(path).expect("a writable directory");
+        }
+        let entities = vec![entity("minecraft:cow")];
+        let unsaved = vec![
+            Unsaved::Entities(A, entities.clone()),
+            Unsaved::Player(id, player(3.0)),
+        ];
+        assert!(storage.save(unsaved, 0).is_empty());
+        assert_eq!(load(&storage, A).entities, entities);
+        assert_eq!(load_player(&storage, id).data, Ok(Some(player(3.0))));
+
+        for path in &blocked {
+            fs::remove_dir(path).expect("an empty directory");
+        }
+        storage.close(Vec::new(), &level).expect("a working disk");
+        assert_eq!(look(&dir, A).entities, entities);
+        let (storage, level) = open(&dir);
+        assert_eq!(load_player(&storage, id).data, Ok(Some(player(3.0))));
+        fs::create_dir(&blocked[0]).expect("a writable directory");
+        let error = storage
+            .close(vec![Unsaved::Player(id, player(1.0))], &level)
+            .expect_err("the file cannot be written");
+        assert!(matches!(error, StorageError::Unsaved(1)), "{error}");
     }
 
     #[test]
