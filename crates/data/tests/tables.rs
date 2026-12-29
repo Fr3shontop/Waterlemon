@@ -4,7 +4,10 @@
 
 use std::collections::HashSet;
 
-use waterlemon_data::{BLOCKS, Registry, TAGS, registries, synchronized};
+use waterlemon_data::{
+    Aabb, BLOCKS, Registry, STATE_COUNT, TAGS, block_facts, block_of, registries, state_facts,
+    synchronized,
+};
 
 #[test]
 fn tables_are_complete() {
@@ -157,4 +160,53 @@ fn tags_list_different_entries_of_their_registry() {
         }
     }
     assert_eq!((TAGS.len(), count), (15, 773));
+}
+
+#[test]
+fn facts_describe_the_right_blocks() {
+    let facts = |name: &str| {
+        let id = BLOCKS
+            .iter()
+            .position(|block| block.name == name)
+            .expect("a block of 26.3");
+        let block = block_facts(id as u16).expect("facts of every block");
+        let state = state_facts(BLOCKS[id].default_state).expect("facts of every state");
+        (block, state)
+    };
+
+    let (block, state) = facts("minecraft:stone");
+    assert_eq!((block.hardness, block.needs_tool), (1.5, true));
+    assert_eq!(state.collision, [Aabb::new([0.0; 3], [1.0; 3])]);
+    assert_eq!((state.light_dampening, state.sturdy_faces), (15, 0b11_1111));
+    assert!(state.motion_blocking && state.suffocates && !state.is_air);
+
+    let (_, state) = facts("minecraft:air");
+    assert!(state.is_air && state.is_replaceable && state.collision.is_empty());
+    let (block, state) = facts("minecraft:water");
+    assert_eq!((state.water, state.lava, state.light_dampening), (8, 0, 1));
+    assert_eq!(block.item, 0);
+    let (_, state) = facts("minecraft:oak_leaves");
+    assert!(state.motion_blocking && !state.motion_blocking_no_leaves);
+    let (_, state) = facts("minecraft:torch");
+    assert_eq!(state.light_emission, 14);
+    // The lower half: light cannot pass its bottom.
+    let (_, state) = facts("minecraft:oak_slab");
+    assert_eq!(state.dark_faces, 0b1);
+    assert_eq!(state.collision, [Aabb::new([0.0; 3], [1.0, 0.5, 1.0])]);
+    let (block, _) = facts("minecraft:bedrock");
+    assert!(block.hardness < 0.0);
+    let (block, _) = facts("minecraft:chest");
+    assert!(block.entity_type.is_some());
+}
+
+#[test]
+fn every_state_belongs_to_a_block() {
+    for (id, block) in BLOCKS.iter().enumerate() {
+        assert_eq!(block_of(block.first_state), Some(id as u16));
+        assert_eq!(block_of(block.default_state), Some(id as u16));
+    }
+    assert_eq!(block_of(STATE_COUNT - 1), Some(BLOCKS.len() as u16 - 1));
+    assert_eq!(block_of(STATE_COUNT), None);
+    assert!(state_facts(STATE_COUNT - 1).is_some());
+    assert!(state_facts(STATE_COUNT).is_none());
 }

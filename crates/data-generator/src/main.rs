@@ -3,6 +3,7 @@
 //! See `docs/protocol/data-sources.md` for the instructions.
 
 mod blocks;
+mod facts;
 mod registries;
 mod tags;
 
@@ -61,7 +62,11 @@ fn run() -> Result<()> {
     write("registries.rs", &registries::render(&built_in)?)?;
     write("synchronized.rs", &registries::render(&synchronized)?)?;
     write("tags.rs", &tags::render(&tags))?;
-    write("blocks.rs", &blocks::render(&blocks))
+    write("blocks.rs", &blocks::render(&blocks))?;
+
+    let dir = jar.parent().ok_or("the JAR has no directory")?;
+    let facts = facts::parse(&facts::generate(dir)?)?;
+    write("facts.rs", &facts::render(&facts)?)
 }
 
 fn verify(jar: &[u8]) -> Result<()> {

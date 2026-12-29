@@ -1,0 +1,135 @@
+import java.io.PrintWriter;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.StringJoiner;
+import java.util.function.Predicate;
+import net.minecraft.SharedConstants;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.server.RegistryLayer;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.repository.ServerPacksSource;
+import net.minecraft.server.packs.resources.MultiPackResourceManager;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.tags.TagLoader;
+import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.SupportType;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.shapes.Shapes;
+
+/**
+ * Asks the official 26.3 server for facts about blocks that its reports do not contain. Prints
+ * them as JSON into the file that is given as the argument.
+ */
+public class Facts {
+    public static void main(String[] args) throws Exception {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        // The height maps depend on tags.
+        var pack = ServerPacksSource.createVanillaPackSource().fullResources();
+        try (var resources = new MultiPackResourceManager(PackType.SERVER_DATA, List.of(pack))) {
+            var registries = RegistryLayer.createRegistryAccess().getLayer(RegistryLayer.STATIC);
+            TagLoader.loadTagsForExistingRegistries(resources, registries).forEach(Registry.PendingTags::apply);
+        }
+
+        var shapes = new LinkedHashMap<String, Integer>();
+        var states = new ArrayList<String>();
+        for (BlockState state : Block.BLOCK_STATE_REGISTRY) {
+            states.add(state(state, shapes));
+        }
+        var blocks = new ArrayList<String>();
+        for (Block block : BuiltInRegistries.BLOCK) {
+            blocks.add(block(block));
+        }
+        try (var out = new PrintWriter(Path.of(args[0]).toFile(), "UTF-8")) {
+            out.print("{\"shapes\":[" + String.join(",\n", shapes.keySet()));
+            out.print("],\n\"states\":[" + String.join(",\n", states));
+            out.print("],\n\"blocks\":[" + String.join(",\n", blocks) + "]}\n");
+        }
+        System.exit(0);
+    }
+
+    private static String state(BlockState state, LinkedHashMap<String, Integer> shapes) {
+        var world = EmptyBlockGetter.INSTANCE;
+        var pos = BlockPos.ZERO;
+        var boxes = new StringJoiner(",", "[", "]");
+        for (var box : state.getCollisionShape(world, pos).toAabbs()) {
+            boxes.add("[" + box.minX + "," + box.minY + "," + box.minZ + "," + box.maxX + "," + box.maxY + "," + box.maxZ + "]");
+        }
+        var shape = shapes.computeIfAbsent(boxes.toString(), key -> shapes.size());
+        var fluid = state.getFluidState();
+        var usesShape = state.canOcclude() && state.useShapeForLightOcclusion();
+        return new Fields()
+                .add("is_air", state.isAir())
+                .add("is_replaceable", state.canBeReplaced())
+                .add("suffocates", state.isSuffocating(world, pos))
+                .add("ticks_randomly", state.isRandomlyTicking())
+                .add("ocean_floor", Heightmap.Types.OCEAN_FLOOR.isOpaque().test(state))
+                .add("motion_blocking", Heightmap.Types.MOTION_BLOCKING.isOpaque().test(state))
+                .add("motion_blocking_no_leaves", Heightmap.Types.MOTION_BLOCKING_NO_LEAVES.isOpaque().test(state))
+                .add("water", fluid.is(FluidTags.WATER) ? fluid.getAmount() : 0)
+                .add("lava", fluid.is(FluidTags.LAVA) ? fluid.getAmount() : 0)
+                .add("light_emission", state.getLightEmission())
+                .add("light_dampening", state.getLightDampening())
+                .add("dark_faces", faces(side -> usesShape
+                        && Shapes.faceShapeOccludes(state.getFaceOcclusionShape(side), Shapes.empty())))
+                .add("sturdy_faces", faces(side -> state.isFaceSturdy(world, pos, side, SupportType.FULL)))
+                .add("center_faces", faces(side -> state.isFaceSturdy(world, pos, side, SupportType.CENTER)))
+                .add("shape", shape)
+                .toString();
+    }
+
+    private static String block(Block block) {
+        var state = block.defaultBlockState();
+        var sound = state.getSoundType();
+        var entity = BuiltInRegistries.BLOCK_ENTITY_TYPE.stream().filter(type -> type.isValid(state)).findFirst();
+        return new Fields()
+                .add("hardness", block.defaultDestroyTime())
+                .add("needs_tool", state.requiresCorrectToolForDrops())
+                .add("friction", block.getFriction())
+                .add("item", BuiltInRegistries.ITEM.getId(block.asItem()))
+                .add("entity_type", entity.map(BuiltInRegistries.BLOCK_ENTITY_TYPE::getId).orElse(null))
+                .add("sound_volume", sound.getVolume())
+                .add("sound_pitch", sound.getPitch())
+                .add("place_sound", id(sound.getPlaceSound()))
+                .add("hit_sound", id(sound.getHitSound()))
+                .toString();
+    }
+
+    private static int id(SoundEvent sound) {
+        return BuiltInRegistries.SOUND_EVENT.getId(sound);
+    }
+
+    /** One bit for every direction in the order down, up, north, south, west and east. */
+    private static int faces(Predicate<Direction> test) {
+        int bits = 0;
+        for (var side : Direction.values()) {
+            if (test.test(side)) {
+                bits |= 1 << side.get3DDataValue();
+            }
+        }
+        return bits;
+    }
+
+    private static class Fields {
+        private final StringJoiner fields = new StringJoiner(",", "{", "}");
+
+        Fields add(String name, Object value) {
+            this.fields.add("\"" + name + "\":" + value);
+            return this;
+        }
+
+        @Override
+        public String toString() {
+            return this.fields.toString();
+        }
+    }
+}
