@@ -16,10 +16,12 @@ pub struct Facts {
     shapes: Vec<Vec<[f64; 6]>>,
     /// For all six sides 16 rows with 16 bits.
     faces: Vec<[[u16; 16]; 6]>,
+    /// For all six sides the first and the last state of ranges.
+    neighbors: Vec<[Vec<[u16; 2]>; 6]>,
     /// In the order of their IDs.
     states: Vec<State>,
     /// In the order of their IDs.
-    blocks: Vec<Block>,
+    pub blocks: Vec<Block>,
 }
 
 #[derive(Deserialize, Clone, PartialEq, Eq, Hash)]
@@ -39,16 +41,21 @@ struct State {
     partial_faces: Option<usize>,
     sturdy_faces: u8,
     center_faces: u8,
+    supports: Option<usize>,
     shape: usize,
 }
 
 #[derive(Deserialize)]
-struct Block {
+pub struct Block {
     hardness: f32,
     needs_tool: bool,
     friction: f32,
-    item: u16,
+    pub item: u16,
+    /// `minecraft:blocks/stone`, not always with the name of the block.
+    pub loot_table: Option<String>,
     entity_type: Option<u16>,
+    falls: bool,
+    connections: Option<usize>,
     sound_volume: f32,
     sound_pitch: f32,
     place_sound: u16,
@@ -99,8 +106,15 @@ pub fn parse(path: &Path) -> Result<Facts> {
             && state
                 .partial_faces
                 .is_none_or(|faces| faces < facts.faces.len())
+            && state
+                .supports
+                .is_none_or(|supports| supports < facts.neighbors.len())
     };
-    if facts.states.iter().all(is_valid) {
+    let has_neighbors = |block: &Block| {
+        let connections = block.connections;
+        connections.is_none_or(|connections| connections < facts.neighbors.len())
+    };
+    if facts.states.iter().all(is_valid) && facts.blocks.iter().all(has_neighbors) {
         Ok(facts)
     } else {
         Err("a block state has an unknown shape".into())
@@ -122,7 +136,7 @@ pub fn render(facts: &Facts) -> Result<String> {
 
     let mut code = format!(
         "{HEADER}
-use crate::{{Aabb, BlockFacts, Face, StateFacts}};
+use crate::{{Aabb, BlockFacts, Face, Neighbors, StateFacts}};
 
 /// The facts of the state with this ID are in `KINDS`.
 pub static STATE_KINDS: [u16; {}] = [
@@ -156,6 +170,26 @@ pub static STATE_KINDS: [u16; {}] = [
         }
         code += "\n];";
     }
+    // Many sides have the same states.
+    let mut ranges = HashMap::new();
+    for (index, sides) in facts.neighbors.iter().enumerate() {
+        let sides = sides.each_ref().map(|states| {
+            let next = ranges.len();
+            let id = *ranges.entry(states).or_insert_with(|| {
+                let count = states.len();
+                let states: Vec<_> = states.iter().map(|[a, b]| format!("({a}, {b})")).collect();
+                code += &format!("\n\nstatic STATES_{next}: [(u16, u16); {count}] = [");
+                for line in states.chunks(7) {
+                    code += &format!("\n    {},", line.join(", "));
+                }
+                code += "\n];";
+                next
+            });
+            format!("&STATES_{id}")
+        });
+        let sides = sides.join(", ");
+        code += &format!("\n\nstatic NEIGHBORS_{index}: Neighbors = Neighbors([{sides}]);");
+    }
     code += &format!(
         "\n\n/// In the order of the block registry.\npub static BLOCK_FACTS: [BlockFacts; {}] = [\n",
         facts.blocks.len()
@@ -183,8 +217,10 @@ fn render_state(state: &State) -> String {
         partial_faces,
         sturdy_faces,
         center_faces,
+        supports,
         shape,
     } = state;
+    let supports = neighbors(*supports);
     let partial_faces = match partial_faces {
         Some(index) => format!("Some(&FACES_{index})"),
         None => "None".into(),
@@ -194,8 +230,16 @@ fn render_state(state: &State) -> String {
         ticks_randomly: {ticks_randomly}, ocean_floor: {ocean_floor}, motion_blocking: {motion_blocking}, \
         motion_blocking_no_leaves: {motion_blocking_no_leaves}, water: {water}, lava: {lava}, \
         light_emission: {light_emission}, light_dampening: {light_dampening}, dark_faces: {dark_faces:#x}, \
-        partial_faces: {partial_faces}, sturdy_faces: {sturdy_faces:#x}, center_faces: {center_faces:#x}, collision: &SHAPE_{shape} }}"
+        partial_faces: {partial_faces}, sturdy_faces: {sturdy_faces:#x}, center_faces: {center_faces:#x}, \
+        supports: {supports}, collision: &SHAPE_{shape} }}"
     )
+}
+
+fn neighbors(index: Option<usize>) -> String {
+    match index {
+        Some(index) => format!("Some(&NEIGHBORS_{index})"),
+        None => "None".into(),
+    }
 }
 
 fn render_block(block: &Block) -> String {
@@ -204,15 +248,20 @@ fn render_block(block: &Block) -> String {
         needs_tool,
         friction,
         item,
+        loot_table: _,
         entity_type,
+        falls,
+        connections,
         sound_volume,
         sound_pitch,
         place_sound,
         hit_sound,
     } = block;
+    let connections = neighbors(*connections);
     format!(
         "BlockFacts {{ hardness: {hardness:?}, needs_tool: {needs_tool}, friction: {friction:?}, \
-        item: {item}, entity_type: {entity_type:?}, sound_volume: {sound_volume:?}, \
+        item: {item}, entity_type: {entity_type:?}, falls: {falls}, \
+        connections: {connections}, sound_volume: {sound_volume:?}, \
         sound_pitch: {sound_pitch:?}, place_sound: {place_sound}, hit_sound: {hit_sound} }}"
     )
 }
@@ -239,6 +288,7 @@ mod tests {
             partial_faces: (shape == 1).then_some(0),
             sturdy_faces: 0x3f,
             center_faces: 0x3f,
+            supports: (shape == 1).then_some(0),
             shape,
         }
     }
@@ -248,13 +298,17 @@ mod tests {
         let facts = Facts {
             shapes: vec![Vec::new(), vec![[0.0, 0.0, 0.0, 1.0, 0.0625, 1.0]]],
             faces: vec![[[0x00FF; 16]; 6]],
+            neighbors: vec![[0, 0, 0, 0, 0, 1].map(|end| vec![[0, end]])],
             states: vec![state(1), state(0), state(1)],
             blocks: vec![Block {
                 hardness: 1.5,
                 needs_tool: true,
                 friction: 0.6,
                 item: 7,
+                loot_table: None,
                 entity_type: None,
+                falls: false,
+                connections: Some(0),
                 sound_volume: 1.0,
                 sound_pitch: 1.0,
                 place_sound: 8,
@@ -270,6 +324,10 @@ mod tests {
             let expected = format!("dark_faces: 0x0, partial_faces: {faces}, sturdy_faces: 0x3f");
             assert!(code.contains(&expected));
         }
+        assert!(code.contains("STATES_0: [(u16, u16); 1] = [\n    (0, 0),\n]"));
+        assert!(code.contains(
+            "NEIGHBORS_0: Neighbors = Neighbors([&STATES_0, &STATES_0, &STATES_0, &STATES_0, &STATES_0, &STATES_1])"
+        ));
         assert!(code.contains("static FACES_0: [Face; 6] = [\n    [0xff, 0xff,"));
         assert!(code.contains("static SHAPE_0: [Aabb; 0] = [];"));
         assert!(code.contains("    Aabb::new([0.0, 0.0, 0.0], [1.0, 0.0625, 1.0]),\n];"));

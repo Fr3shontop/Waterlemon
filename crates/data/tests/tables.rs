@@ -4,9 +4,10 @@
 
 use std::collections::HashSet;
 
+use waterlemon_data::registries::{BLOCK, ITEM};
 use waterlemon_data::{
-    Aabb, BLOCKS, Registry, STATE_COUNT, TAGS, block_facts, block_of, registries, state_facts,
-    synchronized,
+    Aabb, BLOCKS, EquipmentSlot, Registry, STATE_COUNT, TAGS, block_drops, block_facts, block_of,
+    item_facts, registries, state_facts, synchronized,
 };
 
 #[test]
@@ -214,4 +215,84 @@ fn every_state_belongs_to_a_block() {
     assert_eq!(block_of(STATE_COUNT), None);
     assert!(state_facts(STATE_COUNT - 1).is_some());
     assert!(state_facts(STATE_COUNT).is_none());
+}
+
+fn item(name: &str) -> u16 {
+    ITEM.id(name).expect("an item")
+}
+
+fn block(name: &str) -> u16 {
+    BLOCK.id(name).expect("a block")
+}
+
+#[test]
+fn item_facts_describe_the_right_items() {
+    let facts = |name| item_facts(item(name)).expect("facts of every item");
+    let stone = facts("minecraft:stone");
+    assert_eq!(stone.max_count, 64);
+    assert_eq!(stone.block, Some(block("minecraft:stone")));
+    let seeds = facts("minecraft:wheat_seeds");
+    assert_eq!(seeds.block, Some(block("minecraft:wheat")));
+    // Its block entity has another block for walls.
+    let torch = facts("minecraft:torch");
+    assert_eq!(torch.block, Some(block("minecraft:torch")));
+    assert_eq!(facts("minecraft:apple").block, None);
+
+    let helmet = facts("minecraft:iron_helmet");
+    assert_eq!(helmet.slot, Some(EquipmentSlot::Head));
+    assert_eq!((helmet.armor, helmet.max_damage), (2.0, 165));
+
+    let pickaxe = facts("minecraft:iron_pickaxe");
+    let tool = pickaxe.tool.as_ref().expect("a tool");
+    let [stone, dirt, obsidian] =
+        ["stone", "dirt", "obsidian"].map(|name| block(&format!("minecraft:{name}")));
+    assert_eq!([stone, dirt].map(|block| tool.speed(block)), [6.0, 1.0]);
+    let is_correct = [stone, dirt, obsidian].map(|block| tool.is_correct(block));
+    assert_eq!(is_correct, [true, false, false]);
+    assert_eq!(facts("minecraft:iron_sword").attack_damage, 5.0);
+}
+
+#[test]
+fn blocks_have_their_drops() {
+    let only = |name| {
+        let [pool] = block_drops(block(name)) else {
+            panic!("{name} has one pool");
+        };
+        pool.iter().map(|drop| drop.item).collect::<Vec<_>>()
+    };
+    let stone = ["minecraft:stone", "minecraft:cobblestone"].map(item);
+    assert_eq!(only("minecraft:stone"), stone);
+    // Not a block with a table of its own.
+    assert_eq!(only("minecraft:wall_torch"), [item("minecraft:torch")]);
+    assert!(block_drops(block("minecraft:bedrock")).is_empty());
+}
+
+#[test]
+fn blocks_know_the_neighbors_they_need() {
+    let default = |name: &str| BLOCKS[usize::from(block(name))].default_state;
+    let supports = |name: &str| state_facts(default(name)).expect("facts").supports;
+    assert!(supports("minecraft:stone").is_none());
+
+    let [stone, dirt, air, glass] =
+        ["stone", "dirt", "air", "glass"].map(|name| default(&format!("minecraft:{name}")));
+    let below = |name| {
+        let supports = supports(name).expect("a block that needs support");
+        assert!((1..6).all(|side| !supports.contains(side, stone)));
+        [stone, dirt, air, glass].map(|state| supports.contains(0, state))
+    };
+    assert_eq!(below("minecraft:torch"), [true, true, false, true]);
+    assert_eq!(below("minecraft:poppy"), [false, true, false, false]);
+
+    // It hangs on the block in the south and looks to the north.
+    let wall_torch = supports("minecraft:wall_torch").expect("needs support");
+    let sides: [_; 6] = std::array::from_fn(|side| wall_torch.contains(side, stone));
+    assert_eq!(sides, [false, false, false, true, false, false]);
+
+    let fence = block_facts(block("minecraft:oak_fence")).expect("facts");
+    let connections = fence.connections.expect("a fence");
+    let birch = default("minecraft:birch_fence");
+    let nether = default("minecraft:nether_brick_fence");
+    let sides = [stone, birch, nether, air].map(|state| connections.contains(2, state));
+    assert_eq!(sides, [true, true, false, false]);
+    assert!(block_facts(block("minecraft:sand")).expect("facts").falls);
 }

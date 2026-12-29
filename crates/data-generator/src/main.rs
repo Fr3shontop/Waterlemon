@@ -4,6 +4,7 @@
 
 mod blocks;
 mod facts;
+mod items;
 mod registries;
 mod tags;
 
@@ -11,8 +12,10 @@ use std::path::{self, Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::{env, fs};
 
+use serde_json::Value;
 use sha1::{Digest, Sha1};
 
+use crate::items::Names;
 use crate::registries::SYNCHRONIZED;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -66,7 +69,35 @@ fn run() -> Result<()> {
 
     let dir = jar.parent().ok_or("the JAR has no directory")?;
     let facts = facts::parse(&facts::generate(dir)?)?;
-    write("facts.rs", &facts::render(&facts)?)
+    write("facts.rs", &facts::render(&facts)?)?;
+
+    let names = |name: &str| {
+        let registry = built_in.iter().find(|registry| registry.name == name);
+        let tags = tags.iter().find(|(registry, _)| *registry == name);
+        Ok::<_, String>(Names {
+            registry: registry.ok_or_else(|| format!("no registry {name}"))?,
+            tags: tags.map_or(&[], |(_, tags)| tags),
+        })
+    };
+    let items = names("minecraft:item")?;
+    let json = |path: PathBuf| -> Result<Value> { Ok(serde_json::from_slice(&read(&path)?)?) };
+    let block_items: Vec<_> = facts.blocks.iter().map(|block| block.item).collect();
+    let components = generated.join("reports/minecraft/components/item");
+    let code = items::render(
+        items.registry,
+        &names("minecraft:block")?,
+        &block_items,
+        |name| json(components.join(format!("{}.json", registries::path(name)?))),
+    )?;
+    write("items.rs", &code)?;
+
+    let loot = generated.join("data/minecraft/loot_table");
+    let tables = facts.blocks.iter().map(|block| match &block.loot_table {
+        Some(name) => json(loot.join(format!("{}.json", registries::path(name)?))).map(Some),
+        None => Ok(None),
+    });
+    let tables: Vec<_> = tables.collect::<Result<_>>()?;
+    write("drops.rs", &items::render_drops(&tables, &items)?)
 }
 
 fn verify(jar: &[u8]) -> Result<()> {

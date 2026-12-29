@@ -35,9 +35,10 @@ The metadata address comes from the [version manifest](https://piston-meta.mojan
 | Registries that a server sends to clients | the list `RegistryDataLoader.SYNCHRONIZED_REGISTRIES` in `server-26.3.jar`; the entries are the files in `data/minecraft/<registry>`, sorted by name |
 | Blocks and block states | `reports/blocks.json` |
 | Tags | `data/minecraft/tags/<registry>` in the output of the generator |
-| Shapes, light and hardness of blocks | the official classes, asked by our `Facts.java` |
+| Shapes, light and hardness of blocks, what they need next to them and what fences connect to | the official classes, asked by our `Facts.java` |
+| Drops of blocks | `data/minecraft/loot_table/blocks/` in the output of the generator |
 | List of data component types | `reports/registries.json`, registry `minecraft:data_component_type` |
-| Default item components | `reports/minecraft/components/item/` |
+| Default item components, e.g. the stack size, tools and armor | `reports/minecraft/components/item/` |
 | Biome parameters | `reports/biome_parameters/` |
 | Commands | `reports/commands.json` |
 | Packet field layouts and codec types | `net.minecraft.network` classes in `server-26.3.jar` |
@@ -52,7 +53,7 @@ The reports **do not contain** packet field layouts. `server-26.3.jar` is inside
 
 1. Install Java 25. `java -version` must show it.
 2. Download `server.jar` from the table above to `mojang-data/26.3/`. Git ignores this directory.
-3. Run `cargo run -p waterlemon-data-generator -- mojang-data/26.3/server.jar`. It takes about half a minute.
+3. Run `cargo run -p waterlemon-data-generator -- mojang-data/26.3/server.jar`. It takes about a minute.
 
 The command verifies the checksum, runs the official data generator next to the JAR and writes the tables. It also runs `crates/data-generator/java/Facts.java` with the official classes, because the reports do not contain the physical properties of blocks. That needs a JDK, not only a Java runtime. The reports stay in `mojang-data/26.3/generated/reports`. Every run produces the same files:
 

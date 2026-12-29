@@ -1,20 +1,24 @@
 //! Registries and blocks of Minecraft: Java Edition 26.3.
 //!
-//! The tables in `src/generated` contain only names, numeric IDs and physical
-//! properties of blocks from the official server. `docs/protocol/data-sources.md` describes how to regenerate
-//! them.
+//! The tables in `src/generated` contain only names, numeric IDs and the
+//! properties of blocks and items from the official server.
+//! `docs/protocol/data-sources.md` describes how to regenerate them.
 
 #[rustfmt::skip]
 mod generated {
     pub mod blocks;
+    pub mod drops;
     pub mod facts;
+    pub mod items;
     pub mod registries;
     pub mod synchronized;
     pub mod tags;
 }
 
 pub use generated::blocks::BLOCKS;
+use generated::drops::BLOCK_DROPS;
 use generated::facts::{BLOCK_FACTS, KINDS, STATE_KINDS};
+use generated::items::ITEM_FACTS;
 /// Registries that are built into the game. Their IDs only change with the
 /// version.
 pub use generated::registries;
@@ -118,8 +122,26 @@ pub struct StateFacts {
     pub sturdy_faces: u8,
     /// Faces that support a block that only touches their center, e.g. a torch.
     pub center_faces: u8,
+    /// The states of which at least one has to be next to the block. Otherwise it
+    /// breaks. `None` if it needs none, or more than this can describe.
+    pub supports: Option<&'static Neighbors>,
     /// The parts of the block that stop entities.
     pub collision: &'static [Aabb],
+}
+
+/// Block states on each of the six sides of a block, in the order of the sets of
+/// faces: the first and the last ID of sorted ranges.
+#[derive(Debug, PartialEq)]
+pub struct Neighbors(pub [&'static [(u16, u16)]; 6]);
+
+impl Neighbors {
+    /// Whether the state on this side is one of them.
+    pub fn contains(&self, side: usize, state: u16) -> bool {
+        self.0.get(side).is_some_and(|ranges| {
+            let next = ranges.partition_point(|(_, last)| *last < state);
+            ranges.get(next).is_some_and(|(first, _)| *first <= state)
+        })
+    }
 }
 
 /// The covered part of a face: 16 rows with 16 bits.
@@ -140,6 +162,10 @@ pub struct BlockFacts {
     pub item: u16,
     /// ID in the registry `minecraft:block_entity_type`.
     pub entity_type: Option<u16>,
+    /// Falls down like sand.
+    pub falls: bool,
+    /// The states that a fence, a pane or a wall connects to.
+    pub connections: Option<&'static Neighbors>,
     pub sound_volume: f32,
     pub sound_pitch: f32,
     /// ID in the registry `minecraft:sound_event`.
@@ -169,6 +195,121 @@ pub fn block_of(state: u16) -> Option<u16> {
 /// Returns the properties of the block with this ID.
 pub fn block_facts(block: u16) -> Option<&'static BlockFacts> {
     BLOCK_FACTS.get(usize::from(block))
+}
+
+/// Returns the properties of the item with this ID.
+pub fn item_facts(item: u16) -> Option<&'static ItemFacts> {
+    ITEM_FACTS.get(usize::from(item))
+}
+
+/// Returns what the block with this ID leaves behind when it is broken.
+pub fn block_drops(block: u16) -> &'static [Pool] {
+    BLOCK_DROPS.get(usize::from(block)).copied().unwrap_or(&[])
+}
+
+/// What an item can do in its default state.
+#[derive(Debug)]
+pub struct ItemFacts {
+    pub max_count: u8,
+    /// How much an item can be used until it breaks, 0 for ever.
+    pub max_damage: u16,
+    /// The block that it places.
+    pub block: Option<u16>,
+    /// Where a player can wear it.
+    pub slot: Option<EquipmentSlot>,
+    pub armor: f32,
+    pub toughness: f32,
+    /// Added to the values of an empty hand.
+    pub attack_damage: f32,
+    pub attack_speed: f32,
+    pub damage_per_attack: u16,
+    pub tool: Option<Tool>,
+}
+
+/// The parts of the body with armor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EquipmentSlot {
+    Head,
+    Chest,
+    Legs,
+    Feet,
+}
+
+/// How an item breaks blocks.
+#[derive(Debug)]
+pub struct Tool {
+    /// For all blocks without a rule.
+    pub speed: f32,
+    pub damage_per_block: u16,
+    /// The first one with a value counts.
+    pub rules: &'static [ToolRule],
+}
+
+#[derive(Debug)]
+pub struct ToolRule {
+    /// Sorted IDs.
+    pub blocks: &'static [u16],
+    pub speed: Option<f32>,
+    /// Whether blocks that need a tool drop something.
+    pub is_correct: Option<bool>,
+}
+
+impl Tool {
+    pub fn speed(&self, block: u16) -> f32 {
+        self.rule(block, |rule| rule.speed).unwrap_or(self.speed)
+    }
+
+    pub fn is_correct(&self, block: u16) -> bool {
+        self.rule(block, |rule| rule.is_correct).unwrap_or(false)
+    }
+
+    fn rule<T>(&self, block: u16, value: impl Fn(&ToolRule) -> Option<T>) -> Option<T> {
+        let mut rules = self.rules.iter();
+        rules.find_map(|rule| value(rule).filter(|_| rule.blocks.binary_search(&block).is_ok()))
+    }
+}
+
+/// Items of which only the first possible one is dropped.
+pub type Pool = &'static [Drop];
+
+/// An item that a block can drop.
+#[derive(Debug)]
+pub struct Drop {
+    pub item: u16,
+    pub conditions: &'static [Condition],
+    /// Changes of the count, which starts at 1, if their conditions are met.
+    pub counts: &'static [(&'static [Condition], Count)],
+}
+
+#[derive(Debug)]
+pub enum Condition {
+    /// Needs something that this server does not support, e.g. an enchantment.
+    Never,
+    /// The block has this value of a property.
+    State(&'static str, &'static str),
+    Chance(f64),
+    /// One of the items is used. Sorted IDs.
+    Tool(&'static [u16]),
+    Not(&'static [Condition]),
+    /// All conditions of at least one list are met.
+    Any(&'static [&'static [Condition]]),
+}
+
+#[derive(Debug)]
+pub enum Count {
+    Set(Amount),
+    Add(Amount),
+    /// The lowest and the highest possible number.
+    Limit(i32, i32),
+}
+
+#[derive(Debug)]
+pub enum Amount {
+    Fixed(i32),
+    /// Every whole number from the first to the second with the same chance.
+    Uniform(i32, i32),
+    /// The number of hits in this many tries with this chance.
+    Binomial(u32, f64),
 }
 
 /// A box whose sides are parallel to the axes.

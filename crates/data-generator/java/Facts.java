@@ -1,4 +1,7 @@
 import java.io.PrintWriter;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -19,9 +22,17 @@ import net.minecraft.server.packs.resources.MultiPackResourceManager;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.tags.TagLoader;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.ScheduledTickAccess;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.FallingBlock;
+import net.minecraft.world.level.block.FenceBlock;
+import net.minecraft.world.level.block.IronBarsBlock;
 import net.minecraft.world.level.block.SupportType;
+import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.shapes.Shapes;
@@ -43,17 +54,32 @@ public class Facts {
 
         var shapes = new LinkedHashMap<String, Integer>();
         var faces = new LinkedHashMap<String, Integer>();
+        var neighbors = new LinkedHashMap<String, Integer>();
+        var allStates = new BlockState[Block.BLOCK_STATE_REGISTRY.size()];
+        for (int id = 0; id < allStates.length; id++) {
+            allStates[id] = Block.stateById(id);
+        }
+        // Takes the most time by far.
+        var supports = Arrays.stream(allStates).parallel()
+                .map(state -> supports(state, allStates)).toArray(String[]::new);
+
         var states = new ArrayList<String>();
-        for (BlockState state : Block.BLOCK_STATE_REGISTRY) {
-            states.add(state(state, shapes, faces));
+        for (int id = 0; id < allStates.length; id++) {
+            var supportIndex = supports[id] == null
+                    ? null : neighbors.computeIfAbsent(supports[id], key -> neighbors.size());
+            states.add(state(allStates[id], shapes, faces, supportIndex));
         }
         var blocks = new ArrayList<String>();
         for (Block block : BuiltInRegistries.BLOCK) {
-            blocks.add(block(block));
+            var connections = connections(block.defaultBlockState(), allStates);
+            var connectionIndex = connections == null
+                    ? null : neighbors.computeIfAbsent(connections, key -> neighbors.size());
+            blocks.add(block(block, connectionIndex));
         }
         try (var out = new PrintWriter(Path.of(args[0]).toFile(), "UTF-8")) {
             out.print("{\"shapes\":[" + String.join(",\n", shapes.keySet()));
             out.print("],\n\"faces\":[" + String.join(",\n", faces.keySet()));
+            out.print("],\n\"neighbors\":[" + String.join(",\n", neighbors.keySet()));
             out.print("],\n\"states\":[" + String.join(",\n", states));
             out.print("],\n\"blocks\":[" + String.join(",\n", blocks) + "]}\n");
         }
@@ -61,7 +87,8 @@ public class Facts {
     }
 
     private static String state(
-            BlockState state, LinkedHashMap<String, Integer> shapes, LinkedHashMap<String, Integer> faces) {
+            BlockState state, LinkedHashMap<String, Integer> shapes, LinkedHashMap<String, Integer> faces,
+            Integer supports) {
         var world = EmptyBlockGetter.INSTANCE;
         var pos = BlockPos.ZERO;
         var boxes = new StringJoiner(",", "[", "]");
@@ -90,8 +117,110 @@ public class Facts {
                         ? null : faces.computeIfAbsent(partialFaces, key -> faces.size()))
                 .add("sturdy_faces", faces(side -> state.isFaceSturdy(world, pos, side, SupportType.FULL)))
                 .add("center_faces", faces(side -> state.isFaceSturdy(world, pos, side, SupportType.CENTER)))
+                .add("supports", supports)
                 .add("shape", shape)
                 .toString();
+    }
+
+    /** A world with one block next to the origin. Everything else is air. */
+    private static class Neighbor implements InvocationHandler {
+        private static final Class<?>[] INTERFACES = {LevelReader.class, ScheduledTickAccess.class};
+        private final Object world = Proxy.newProxyInstance(Facts.class.getClassLoader(), INTERFACES, this);
+        private Direction side = Direction.DOWN;
+        private BlockState state = Blocks.AIR.defaultBlockState();
+
+        @Override
+        public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+            var isNeighbor = args != null && BlockPos.ZERO.relative(side).equals(args[0]);
+            var block = isNeighbor ? state : Blocks.AIR.defaultBlockState();
+            return switch (method.getName()) {
+                case "getBlockState" -> block;
+                case "getFluidState" -> block.getFluidState();
+                // Bright enough for crops and dark enough for mushrooms.
+                case "getRawBrightness", "getMaxLocalRawBrightness" -> 10;
+                case "getMinY" -> -64;
+                case "getHeight" -> 384;
+                default -> {
+                    if (method.isDefault()) {
+                        yield InvocationHandler.invokeDefault(proxy, method, args);
+                    }
+                    var type = method.getReturnType();
+                    yield type == boolean.class ? (Object) false : type == int.class ? (Object) 0 : null;
+                }
+            };
+        }
+
+        /** The states that pass the test next to one side: the first and the last ID of every range. */
+        private String find(Direction side, BlockState[] states, Predicate<Neighbor> test) {
+            this.side = side;
+            var ranges = new StringJoiner(",", "[", "]");
+            int start = -1;
+            for (int id = 0; id <= states.length; id++) {
+                var isFound = false;
+                if (id < states.length) {
+                    state = states[id];
+                    isFound = test.test(this);
+                }
+                if (isFound && start < 0) {
+                    start = id;
+                } else if (!isFound && start >= 0) {
+                    ranges.add("[" + start + "," + (id - 1) + "]");
+                    start = -1;
+                }
+            }
+            return ranges.toString();
+        }
+    }
+
+    /**
+     * The states that a block needs next to it, at least one on any of the six sides. Null if it
+     * needs none or more than one.
+     */
+    private static String supports(BlockState state, BlockState[] states) {
+        Predicate<Neighbor> survives = neighbor -> {
+            try {
+                return state.canSurvive((LevelReader) neighbor.world, BlockPos.ZERO);
+            } catch (ClassCastException e) {
+                // Asks for a real world.
+                return false;
+            }
+        };
+        var neighbor = new Neighbor();
+        if (survives.test(neighbor)) {
+            return null;
+        }
+        var defaults = BuiltInRegistries.BLOCK.stream().map(Block::defaultBlockState).toArray(BlockState[]::new);
+        var sides = new StringJoiner(",", "[", "]");
+        var isFound = false;
+        for (var side : Direction.values()) {
+            // Few sides matter, and trying all states takes long.
+            var isUsed = !neighbor.find(side, defaults, survives).equals("[]");
+            sides.add(isUsed ? neighbor.find(side, states, survives) : "[]");
+            isFound |= isUsed;
+        }
+        return isFound ? sides.toString() : null;
+    }
+
+    /** The states that fences, panes and walls connect to on the six sides. Null for other blocks. */
+    private static String connections(BlockState state, BlockState[] states) {
+        var block = state.getBlock();
+        if (!(block instanceof FenceBlock || block instanceof IronBarsBlock || block instanceof WallBlock)) {
+            return null;
+        }
+        var neighbor = new Neighbor();
+        var sides = new StringJoiner(",", "[", "]");
+        for (var side : Direction.values()) {
+            var property = state.getProperties().stream()
+                    .filter(p -> p.getName().equals(side.getName())).findFirst();
+            sides.add(property.isEmpty() || side.getAxis() == Direction.Axis.Y
+                    ? "[]"
+                    : neighbor.find(side, states, world -> {
+                        var changed = state.updateShape((LevelReader) world.world, (ScheduledTickAccess) world.world,
+                                BlockPos.ZERO, side, BlockPos.ZERO.relative(side), world.state, RandomSource.create());
+                        return !changed.getValue(property.get()).equals(state.getValue(property.get()));
+                    }));
+        }
+        return sides.toString();
     }
 
     /**
@@ -130,7 +259,7 @@ public class Facts {
         return (int) pixels;
     }
 
-    private static String block(Block block) {
+    private static String block(Block block, Integer connections) {
         var state = block.defaultBlockState();
         var sound = state.getSoundType();
         var entity = BuiltInRegistries.BLOCK_ENTITY_TYPE.stream().filter(type -> type.isValid(state)).findFirst();
@@ -139,7 +268,10 @@ public class Facts {
                 .add("needs_tool", state.requiresCorrectToolForDrops())
                 .add("friction", block.getFriction())
                 .add("item", BuiltInRegistries.ITEM.getId(block.asItem()))
+                .add("loot_table", block.getLootTable().map(key -> "\"" + key.identifier() + "\"").orElse(null))
                 .add("entity_type", entity.map(BuiltInRegistries.BLOCK_ENTITY_TYPE::getId).orElse(null))
+                .add("falls", block instanceof FallingBlock)
+                .add("connections", connections)
                 .add("sound_volume", sound.getVolume())
                 .add("sound_pitch", sound.getPitch())
                 .add("place_sound", id(sound.getPlaceSound()))
