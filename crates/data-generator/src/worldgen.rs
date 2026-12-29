@@ -3,7 +3,8 @@
 //! The official data consists of hundreds of files that name each other. This
 //! collects only what the overworld needs, in one compact file.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::mem::replace;
 
 use serde_json::{Map, Value, json};
 
@@ -40,6 +41,9 @@ const SURFACE_NOISES: [&str; 9] = [
     "iceberg_pillar_roof",
     "iceberg_surface",
 ];
+
+/// Features of these types are built from files that belong to Mojang.
+const TEMPLATE_TYPES: [&str; 2] = ["template", "fossil"];
 
 /// The kind of entries that a field of an entry names. Other names are those of
 /// blocks, biomes, tags and types.
@@ -85,24 +89,37 @@ struct Collector<R> {
     read: R,
     /// Entries by kind and name
     entries: BTreeMap<&'static str, BTreeMap<String, Value>>,
+    /// Entries that need a template
+    left_out: BTreeSet<(&'static str, String)>,
+    /// Whether the entry that is read at the moment needs a template
+    needs_template: bool,
 }
 
 impl<R: Fn(&str, &str) -> Result<Value>> Collector<R> {
-    /// Adds an entry and everything that it names.
-    fn add(&mut self, kind: &'static str, name: &str) -> Result<()> {
+    /// Adds an entry and everything that it names. Returns whether that works
+    /// without a template.
+    fn add(&mut self, kind: &'static str, name: &str) -> Result<bool> {
+        if self.left_out.contains(&(kind, name.into())) {
+            return Ok(false);
+        }
         let entries = self.entries.entry(kind).or_default();
         if entries.contains_key(name) {
-            return Ok(());
+            return Ok(true);
         }
         // Also stops entries that name themselves.
         entries.insert(name.into(), Value::Null);
         let value = (self.read)(kind, name)?;
+        let outer_needs_template = replace(&mut self.needs_template, false);
         let value = self.compact_entry(kind, "", value)?;
-        self.entries
-            .entry(kind)
-            .or_default()
-            .insert(name.into(), value);
-        Ok(())
+        let needs_template = replace(&mut self.needs_template, outer_needs_template);
+        let entries = self.entries.entry(kind).or_default();
+        if needs_template {
+            entries.remove(name);
+            self.left_out.insert((kind, name.into()));
+        } else {
+            entries.insert(name.into(), value);
+        }
+        Ok(!needs_template)
     }
 
     fn compact_entry(&mut self, kind: &str, field: &str, value: Value) -> Result<Value> {
@@ -130,7 +147,7 @@ impl<R: Fn(&str, &str) -> Result<Value>> Collector<R> {
                         let provider = (self.read)(kind, name)?;
                         return self.compact(place, provider);
                     }
-                    Some(target) => self.add(target, name)?,
+                    Some(target) => self.needs_template |= !self.add(target, name)?,
                     None => {}
                 }
                 name.into()
@@ -149,6 +166,7 @@ impl<R: Fn(&str, &str) -> Result<Value>> Collector<R> {
                         }
                         _ => place.owner.to_owned(),
                     };
+                    self.needs_template |= TEMPLATE_TYPES.contains(&owner.as_str());
                     let has_placement = fields.contains_key("placement");
                     let fields = fields.into_iter().map(|(field, value)| {
                         let place = Place {
@@ -235,11 +253,14 @@ fn climates(report: &Value) -> Result<(Vec<String>, String)> {
 }
 
 /// `read` returns the official JSON for a kind of entries and a name, `climate`
-/// is the report about the climates of the biomes.
+/// is the report about the climates of the biomes. Features that need structure
+/// templates are left out, but the biomes still name them.
 pub fn render(read: impl Fn(&str, &str) -> Result<Value>, climate: &Value) -> Result<String> {
     let mut collector = Collector {
         read,
         entries: BTreeMap::new(),
+        left_out: BTreeSet::new(),
+        needs_template: false,
     };
     let mut official = (collector.read)("noise_settings", "overworld")?;
     let mut settings = Map::new();
@@ -322,7 +343,7 @@ mod tests {
             ("noise", name) if SURFACE_NOISES.contains(&name) => json!({"base_octave": -2}),
             ("biome", "plains") => json!({
                 "temperature": 0.8, "carvers": ["minecraft:cave"], "effects": {"sky": 1},
-                "features": [[], ["minecraft:trees"]],
+                "features": [["minecraft:well"], ["minecraft:trees"]],
             }),
             ("carver", "cave") => json!({"replaceable": "#minecraft:cave_replaceables"}),
             ("material_rule", "overworld") => json!({
@@ -355,6 +376,12 @@ mod tests {
                     "entries": [{"data": "minecraft:birch_leaves", "weight": 1}],
                 },
             }),
+            ("placed_feature", "well") => json!({"feature": "minecraft:well", "placement": []}),
+            ("feature", "well") => json!({
+                "type": "minecraft:sequence", "features": [{"feature": {
+                    "type": "minecraft:template", "templates": [{"data": "minecraft:well"}],
+                }, "placement": []}],
+            }),
             ("block_state_provider", "soil") => json!({"id": "minecraft:dirt"}),
             _ => return Err(format!("nobody asked for {kind} {name}").into()),
         })
@@ -374,7 +401,7 @@ mod tests {
         let expected = r##"{"about":"Generated by waterlemon-data-generator",
 "settings":{"aquifers":{"lava":{"noise":"lava","type":"noise"}},"default_block":"stone","default_fluid":"water[level=0]","material_rule":"overworld","noise":{"height":384,"min_y":-64},"noise_router":{"depth":"depth"},"sea_level":63},
 "biome":{
-"plains":{"carvers":["cave"],"features":[[],["trees"]],"temperature":0.8}
+"plains":{"carvers":["cave"],"features":[["well"],["trees"]],"temperature":0.8}
 },
 "carver":{
 "cave":{"replaceable":"#cave_replaceables"}

@@ -147,6 +147,7 @@ public class Facts {
                 .add("is_air", state.isAir())
                 .add("is_replaceable", state.canBeReplaced())
                 .add("suffocates", state.isSuffocating(world, pos))
+                .add("is_solid", state.isSolid())
                 .add("ticks_randomly", state.isRandomlyTicking())
                 .add("ocean_floor", Heightmap.Types.OCEAN_FLOOR.isOpaque().test(state))
                 .add("motion_blocking", Heightmap.Types.MOTION_BLOCKING.isOpaque().test(state))

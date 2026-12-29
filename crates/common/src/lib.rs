@@ -159,7 +159,11 @@ impl BlockPos {
 
     /// The block next to this one.
     pub fn next(self, direction: Direction) -> Self {
-        let [x, y, z] = direction.offset();
+        self.at(direction.offset())
+    }
+
+    /// The block at a distance along the axes X, Y and Z.
+    pub fn at(self, [x, y, z]: [i32; 3]) -> Self {
         // Coordinates from a client may be at the limits of `i32`.
         Self {
             x: self.x.saturating_add(x),

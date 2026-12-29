@@ -30,6 +30,7 @@ pub fn new_state(
     block: impl Fn(BlockPos) -> BlockState,
 ) -> Option<BlockState> {
     let next_to = |side| block(how.pos.next(side));
+    let at = |offset| block(how.pos.at(offset));
     let nearest = nearest_directions(how.rotation);
     let looks = Direction::from_yaw(how.rotation.yaw);
     let tilt = match nearest[0] {
@@ -54,7 +55,7 @@ pub fn new_state(
         // there.
         let has_support = !next_to(side.opposite()).facts().gives_way;
         let is_on_wall = side.is_horizontal() && facts.other_block.is_some();
-        (blocks::is_supported(state, next_to) && (has_support || !is_on_wall)).then_some(state)
+        (state.is_supported(at) && (has_support || !is_on_wall)).then_some(state)
     };
     let mut state = if facts.block == Some(SCAFFOLDING.block_id()) {
         // Only the blocks around it matter.
@@ -119,7 +120,7 @@ pub fn new_state(
     }
     for side in Direction::ALL {
         if Some(side) != other_part {
-            state = blocks::after_change(state, side, next_to)?;
+            state = blocks::after_change(state, side, at)?;
         }
     }
     Some(state)

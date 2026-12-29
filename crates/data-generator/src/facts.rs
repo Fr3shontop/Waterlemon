@@ -48,6 +48,7 @@ struct State {
     is_replaceable: bool,
     gives_way: bool,
     suffocates: bool,
+    is_solid: bool,
     ticks_randomly: bool,
     ocean_floor: bool,
     motion_blocking: bool,
@@ -232,6 +233,7 @@ fn render_state(state: &State) -> String {
         is_replaceable,
         gives_way,
         suffocates,
+        is_solid,
         ticks_randomly,
         ocean_floor,
         motion_blocking,
@@ -256,7 +258,7 @@ fn render_state(state: &State) -> String {
     };
     format!(
         "StateFacts {{ is_air: {is_air}, is_replaceable: {is_replaceable}, gives_way: {gives_way}, \
-        suffocates: {suffocates}, \
+        suffocates: {suffocates}, is_solid: {is_solid}, \
         ticks_randomly: {ticks_randomly}, ocean_floor: {ocean_floor}, motion_blocking: {motion_blocking}, \
         motion_blocking_no_leaves: {motion_blocking_no_leaves}, water: {water}, lava: {lava}, \
         light_emission: {light_emission}, light_dampening: {light_dampening}, dark_faces: {dark_faces:#x}, \
@@ -308,6 +310,7 @@ mod tests {
             is_replaceable: true,
             gives_way: true,
             suffocates: false,
+            is_solid: true,
             ticks_randomly: false,
             ocean_floor: true,
             motion_blocking: true,

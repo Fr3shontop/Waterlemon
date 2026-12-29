@@ -180,6 +180,7 @@ fn facts_describe_the_right_blocks() {
     assert_eq!(state.collision, [Aabb::new([0.0; 3], [1.0; 3])]);
     assert_eq!((state.light_dampening, state.sturdy_faces), (15, 0b11_1111));
     assert!(state.motion_blocking && state.suffocates && !state.is_air);
+    assert!(state.is_solid);
 
     let (_, state) = facts("minecraft:air");
     assert!(state.is_air && state.is_replaceable && state.collision.is_empty());

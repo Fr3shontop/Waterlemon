@@ -261,7 +261,7 @@ impl World {
             let next_to = |side| self.block(pos.next(side));
             let fits = old.facts().is_replaceable
                 && (is_in_water || !blocks::lets_fall(next_to(Direction::Down)))
-                && blocks::is_supported(state, next_to);
+                && state.is_supported(|offset| self.block(pos.at(offset)));
             let new = placement::with_water(state, placement::holds_water(old));
             let new = blocks::in_place_of(old, new, next_to);
             if fits && self.change_block(pos, new) {

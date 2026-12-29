@@ -169,7 +169,7 @@ impl World {
             if old.is_air() {
                 continue;
             }
-            match blocks::after_change(old, side, |side| self.block(pos.next(side))) {
+            match blocks::after_change(old, side, |offset| self.block(pos.at(offset))) {
                 Some(new) if new == old => self.may_fall(pos, old),
                 Some(new) => {
                     self.change_block(pos, new);

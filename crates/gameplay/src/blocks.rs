@@ -92,12 +92,14 @@ static TAGS: LazyLock<Tags> = LazyLock::new(|| {
 });
 
 /// What a block becomes after the block on this side of it has changed. `None`
-/// if it breaks. `next_to` returns the blocks around it.
+/// if it breaks. `at` returns the blocks around it for their distances along the
+/// axes X, Y and Z.
 pub fn after_change(
     state: BlockState,
     side: Direction,
-    next_to: impl Fn(Direction) -> BlockState,
+    at: impl Fn([i32; 3]) -> BlockState,
 ) -> Option<BlockState> {
+    let next_to = |side: Direction| at(side.offset());
     if state.block_id() == SCAFFOLDING.block_id() {
         return scaffolding(state, next_to);
     }
@@ -118,7 +120,7 @@ pub fn after_change(
     // Candles stay in the air.
     if state.facts().supports.is_some_and(is_support)
         && state.property("candles").is_none()
-        && !is_supported(state, &next_to)
+        && !state.is_supported(&at)
     {
         return None;
     }
@@ -243,14 +245,6 @@ fn touches_water(next_to: impl Fn(Direction) -> BlockState) -> bool {
     sides.into_iter().any(|side| {
         let other = next_to(side);
         other.facts().water > 0 && !other.has_sturdy_face(side.opposite())
-    })
-}
-
-/// Whether the block has the blocks around it that it needs.
-pub fn is_supported(state: BlockState, next_to: impl Fn(Direction) -> BlockState) -> bool {
-    state.facts().supports.is_none_or(|supports| {
-        let mut sides = Direction::ALL.into_iter();
-        sides.any(|side| supports.contains(side as usize, next_to(side).id()))
     })
 }
 
@@ -470,15 +464,11 @@ mod tests {
     use super::*;
     use crate::testing::state;
 
-    fn all_around(name: &str) -> impl Fn(Direction) -> BlockState + Copy {
-        let state = state(name);
-        move |_| state
-    }
-
     #[test]
     fn candles_and_seagrass_react_like_in_vanilla() {
         let change = |name: &str, around: &str| {
-            after_change(state(name), Direction::Down, all_around(around))
+            let around = state(around);
+            after_change(state(name), Direction::Down, |_| around)
         };
         assert_eq!(change("candle", "air"), Some(state("candle")));
         assert_eq!(change("torch", "air"), None);
@@ -486,8 +476,8 @@ mod tests {
         assert_eq!(change("seagrass", "air"), None);
         assert_eq!(change("seagrass", "sand"), Some(state("seagrass")));
         assert_eq!(change("tall_seagrass[half=lower]", "air"), None);
-        assert!(!is_supported(state("candle"), all_around("air")));
-        assert!(is_supported(state("candle"), all_around("stone")));
+        assert!(!state("candle").is_supported(|_| state("air")));
+        assert!(state("candle").is_supported(|_| state("stone")));
     }
 
     #[test]
@@ -521,9 +511,13 @@ mod tests {
                 panic!("a wrong line: {line}");
             };
             let read = |id: u16| BlockState::new(id).expect("a state");
-            let next_to = |side: Direction| read(around[side as usize]);
+            let at = |offset| {
+                let mut sides = Direction::ALL.into_iter();
+                let side = sides.position(|side| side.offset() == offset);
+                side.map_or(BlockState::AIR, |side| read(around[side]))
+            };
             let state = read(*id);
-            let new = after_change(state, Direction::ALL[usize::from(*side)], next_to);
+            let new = after_change(state, Direction::ALL[usize::from(*side)], at);
             let new = new.unwrap_or(after_breaking(state));
             count += 1;
             if new != read(*expected) {

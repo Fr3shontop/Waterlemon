@@ -216,6 +216,8 @@ pub struct Biomes {
     /// In units of four blocks
     volume: Volume,
     biomes: Vec<u16>,
+    /// One bit for every biome that the region has
+    present: u64,
 }
 
 fn climate_of(values: [f32; DIMENSIONS]) -> Climate {
@@ -261,8 +263,14 @@ impl Biomes {
                 min,
                 step: [1; 3],
             },
+            present: biomes.iter().fold(0, |all, biome| all | 1 << biome),
             biomes,
         }
+    }
+
+    /// The biomes that the region has: the bit with the number of each is set.
+    pub fn present(&self) -> u64 {
+        self.present
     }
 
     /// The biome of a cube. Places outside of the region have that of the

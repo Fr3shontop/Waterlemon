@@ -10,6 +10,7 @@ use super::biome::Biome;
 use super::carver::Carver;
 use super::climate::ClimateTable;
 use super::density::Function;
+use super::features::{Feature, Placed};
 use super::noise::NoiseParameters;
 use super::surface::{ConditionEntry, RuleEntry};
 
@@ -26,6 +27,8 @@ pub struct Parameters {
     pub material_condition: BTreeMap<String, ConditionEntry>,
     pub biome: BTreeMap<String, Biome>,
     pub carver: BTreeMap<String, Carver>,
+    pub feature: BTreeMap<String, Feature>,
+    pub placed_feature: BTreeMap<String, Placed>,
     pub climate: ClimateTable,
 }
 

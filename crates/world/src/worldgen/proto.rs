@@ -1,8 +1,10 @@
 //! A chunk while it is created.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use waterlemon_common::ChunkPos;
+use waterlemon_nbt::Compound;
 
 use super::climate::Biomes;
 use crate::{BlockState, Dimension, HeightMap};
@@ -22,9 +24,14 @@ pub struct ProtoChunk {
     /// For every map in the order of [`HeightMap::ALL`] and every column the
     /// layer above the highest block that counts
     heights: [Vec<i32>; HeightMap::ALL.len()],
+    /// The surface and the ocean floor before anything was added to the ground
+    ground: [Vec<i32>; 2],
     pub biomes: Arc<Biomes>,
-    /// Water and lava that move as soon as the chunk is used
-    pub flowing: Vec<[i32; 3]>,
+    /// What blocks contain, e.g. the bees in a nest
+    pub contents: BTreeMap<[i32; 3], Compound>,
+    /// Blocks that can change as soon as the chunk is used, e.g. water that
+    /// flows
+    unstable: Vec<[i32; 3]>,
 }
 
 impl ProtoChunk {
@@ -35,8 +42,10 @@ impl ProtoChunk {
             dimension,
             blocks: vec![BlockState::AIR; layers * COLUMNS],
             heights: [(); HeightMap::ALL.len()].map(|()| vec![dimension.min_y; COLUMNS]),
+            ground: [Vec::new(), Vec::new()],
             biomes,
-            flowing: Vec::new(),
+            contents: BTreeMap::new(),
+            unstable: Vec::new(),
         }
     }
 
@@ -48,6 +57,10 @@ impl ProtoChunk {
     /// The lowest layer
     pub fn bottom(&self) -> i32 {
         self.dimension.min_y
+    }
+
+    pub fn is_in_height(&self, y: i32) -> bool {
+        (self.dimension.min_y..self.dimension.top()).contains(&y)
     }
 
     /// The number of layers up to the last section that is not empty
@@ -67,8 +80,7 @@ impl ProtoChunk {
     }
 
     fn index(&self, [x, y, z]: [i32; 3]) -> Option<usize> {
-        let is_inside = [x >> 4, z >> 4] == [self.pos.x, self.pos.z]
-            && (self.dimension.min_y..self.dimension.top()).contains(&y);
+        let is_inside = [x >> 4, z >> 4] == [self.pos.x, self.pos.z] && self.is_in_height(y);
         is_inside.then(|| {
             let layer = (y - self.dimension.min_y) as usize;
             layer * COLUMNS + Self::column([x, z])
@@ -86,6 +98,9 @@ impl ProtoChunk {
             return;
         };
         self.blocks[index] = state;
+        if !self.contents.is_empty() {
+            self.contents.remove(&block);
+        }
         let [x, y, z] = block;
         let column = Self::column([x, z]);
         for (map, kind) in HeightMap::ALL.into_iter().enumerate() {
@@ -109,5 +124,27 @@ impl ProtoChunk {
     pub fn height(&self, map: HeightMap, column: [i32; 2]) -> i32 {
         let map = HeightMap::ALL.iter().position(|other| *other == map);
         self.heights[map.unwrap_or(0)][Self::column(column)]
+    }
+
+    /// Remembers the heights before anything is added to the ground.
+    pub fn finish_ground(&mut self) {
+        self.ground = [self.heights[0].clone(), self.heights[1].clone()];
+    }
+
+    /// The layer above the ground or the water on it
+    pub fn ground_height(&self, column: [i32; 2]) -> i32 {
+        let heights = self.ground[0].get(Self::column(column));
+        heights.copied().unwrap_or_else(|| self.bottom())
+    }
+
+    /// The layer above the ground, also below water
+    pub fn ocean_floor_height(&self, column: [i32; 2]) -> i32 {
+        let heights = self.ground[1].get(Self::column(column));
+        heights.copied().unwrap_or_else(|| self.bottom())
+    }
+
+    /// Remembers that the block can change as soon as the chunk is used.
+    pub fn check_later(&mut self, block: [i32; 3]) {
+        self.unstable.push(block);
     }
 }

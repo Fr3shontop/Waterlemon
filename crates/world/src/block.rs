@@ -5,6 +5,8 @@ use std::fmt;
 use waterlemon_common::Direction;
 use waterlemon_data::{BLOCKS, Block, BlockFacts, STATE_COUNT, StateFacts};
 
+const SUGAR_CANE: BlockState = BlockState::named("minecraft:sugar_cane");
+
 /// A block with its property values, identified by the numeric ID of 26.3.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct BlockState(u16);
@@ -78,6 +80,32 @@ impl BlockState {
     pub fn block_facts(self) -> &'static BlockFacts {
         // The table has an entry for every block.
         waterlemon_data::block_facts(self.block_id()).unwrap_or_else(|| Self::AIR.block_facts())
+    }
+
+    /// Whether the block stops entities everywhere in its cube.
+    pub fn is_full(self) -> bool {
+        let shape = self.facts().collision;
+        matches!(shape, [part] if part.min == [0.0; 3] && part.max == [1.0; 3])
+    }
+
+    /// Whether a side has a complete face, also if it is one of leaves, which
+    /// hold no other blocks than vines and snow.
+    pub fn has_full_face(self, side: Direction) -> bool {
+        self.has_sturdy_face(side) || self.is_full()
+    }
+
+    /// Whether the block has the blocks around it that it needs. `at` returns
+    /// them for their distances along the axes X, Y and Z.
+    pub fn is_supported(self, at: impl Fn([i32; 3]) -> Self) -> bool {
+        let is_held = self.facts().supports.is_none_or(|supports| {
+            let mut sides = Direction::ALL.into_iter();
+            sides.any(|side| supports.contains(side as usize, at(side.offset()).id()))
+        });
+        is_held || self.block_id() == SUGAR_CANE.block_id() && has_wet_ground(at)
+    }
+
+    fn has_tag(self, name: &str) -> bool {
+        waterlemon_data::tag("minecraft:block", name).contains(&self.block_id())
     }
 
     /// Whether this side holds any other block.
@@ -185,6 +213,17 @@ const fn is_equal(a: &[u8], b: &[u8]) -> bool {
     true
 }
 
+/// Whether sugar cane can grow at a place: the ground needs water next to it.
+fn has_wet_ground(at: impl Fn([i32; 3]) -> BlockState) -> bool {
+    let is_wet = |side: Direction| {
+        let [x, _, z] = side.offset();
+        let state = at([x, -1, z]);
+        state.facts().water > 0 || state.has_tag("minecraft:supports_sugar_cane_adjacently")
+    };
+    at([0, -1, 0]).has_tag("minecraft:supports_sugar_cane")
+        && Direction::HORIZONTAL.into_iter().any(is_wet)
+}
+
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
@@ -201,6 +240,23 @@ mod tests {
             );
         }
         assert_eq!(BlockState::new(STATE_COUNT), None);
+    }
+
+    #[test]
+    fn sugar_cane_needs_water_next_to_its_ground() {
+        let cane = BlockState::named("minecraft:sugar_cane");
+        let stands = |ground: &'static str, beside: &'static str| {
+            cane.is_supported(|offset| match offset {
+                [0, -1, 0] => BlockState::named(ground),
+                [1, -1, 0] => BlockState::named(beside),
+                _ => BlockState::AIR,
+            })
+        };
+        assert!(stands("minecraft:sand", "minecraft:water"));
+        assert!(stands("minecraft:grass_block", "minecraft:frosted_ice"));
+        assert!(!stands("minecraft:sand", "minecraft:sand"));
+        assert!(!stands("minecraft:stone", "minecraft:water"));
+        assert!(stands("minecraft:sugar_cane", "minecraft:air"));
     }
 
     #[test]

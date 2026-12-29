@@ -93,6 +93,47 @@ pub enum RandomInt {
 }
 
 impl IntValue {
+    /// The smallest and the largest possible value
+    pub fn range(&self) -> [i32; 2] {
+        let kind = match self {
+            Self::Constant(value) => return [*value; 2],
+            Self::Random(kind) => &**kind,
+        };
+        match kind {
+            RandomInt::Trapezoid { min, max, .. } => [*min, *max],
+            RandomInt::Uniform {
+                min_inclusive,
+                max_inclusive,
+            }
+            | RandomInt::BiasedToBottom {
+                min_inclusive,
+                max_inclusive,
+            }
+            | RandomInt::VeryBiasedToBottom {
+                min_inclusive,
+                max_inclusive,
+            }
+            | RandomInt::ClampedNormal {
+                min_inclusive,
+                max_inclusive,
+                ..
+            } => [*min_inclusive, *max_inclusive],
+            RandomInt::Clamped {
+                source,
+                min_inclusive,
+                max_inclusive,
+            } => {
+                let [min, max] = source.range();
+                [min.max(*min_inclusive), max.min(*max_inclusive)]
+            }
+            RandomInt::WeightedList { distribution } => {
+                let ranges = distribution.iter().map(|entry| entry.data.range());
+                let ranges = ranges.reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])]);
+                ranges.unwrap_or([0; 2])
+            }
+        }
+    }
+
     pub fn sample(&self, random: &mut WorldRandom) -> i32 {
         let kind = match self {
             Self::Constant(value) => return *value,
@@ -202,9 +243,18 @@ impl FloatValue {
                 deviation,
                 min,
                 max,
-            } => (mean + random.gaussian() as f32 * deviation).clamp(*min, *max),
+            } => clamped_normal(random, [*mean, *deviation], [*min, *max]),
         }
     }
+}
+
+/// A random number near the mean, but not outside of the range
+pub fn clamped_normal(
+    random: &mut WorldRandom,
+    [mean, deviation]: [f32; 2],
+    [min, max]: [f32; 2],
+) -> f32 {
+    (mean + random.gaussian() as f32 * deviation).clamp(min, max)
 }
 
 #[derive(Debug, Clone, Deserialize)]

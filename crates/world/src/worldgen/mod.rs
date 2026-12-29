@@ -10,6 +10,7 @@ pub mod biome;
 pub mod carver;
 pub mod climate;
 pub mod density;
+mod features;
 pub mod noise;
 pub mod overworld;
 pub mod parameters;

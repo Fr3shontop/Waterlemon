@@ -747,7 +747,7 @@ impl Cover<'_, '_> {
             if let Some(state) = self.apply(&self.surface.rule, &mut place) {
                 chunk.set([x, y, z], state);
                 if state.is_fluid() {
-                    chunk.flowing.push([x, y, z]);
+                    chunk.check_later([x, y, z]);
                 }
             }
         }

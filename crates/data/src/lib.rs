@@ -115,6 +115,8 @@ pub struct StateFacts {
     pub gives_way: bool,
     /// Hurts creatures whose eyes are inside.
     pub suffocates: bool,
+    /// Counts as ground when the generator of worlds looks for a place.
+    pub is_solid: bool,
     /// Changes by itself from time to time, e.g. because it grows.
     pub ticks_randomly: bool,
     /// Counts for the height map `OCEAN_FLOOR`.

@@ -387,6 +387,16 @@ fn water_stays_in_new_blocks() {
 }
 
 #[test]
+fn sugar_cane_grows_next_to_water() {
+    let mut game = Builder::new();
+    game.world.set(GROUND, "sand");
+    assert!(!game.place("sugar_cane", click(GROUND, TOP)));
+    game.world.set(GROUND.next(Direction::East), "water");
+    assert!(game.place("sugar_cane", click(GROUND, TOP)));
+    game.assert_block(PLACE, "sugar_cane");
+}
+
+#[test]
 fn new_blocks_fit_to_their_neighbors() {
     let mut game = Builder::new();
     let next = BlockPos { x: 3, ..PLACE };

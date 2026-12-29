@@ -10,6 +10,7 @@ use super::biome::Biome;
 use super::carver::{Carver, Mask};
 use super::climate::{BiomeArea, BiomeMap, Biomes, ClimateFunctions, blur_seed};
 use super::density::{Compiler, FunctionId, Functions, Sampler};
+use super::features::{Area, Decorations, Site, World};
 use super::parameters::Parameters;
 use super::proto::{BIOME_WIDTH, ProtoChunk};
 use super::random::{PositionalRandom, WorldRandom};
@@ -38,6 +39,10 @@ pub struct Overworld {
     blur_seed: i64,
     surface: Surface,
     carvers: Vec<&'static Carver>,
+    parameters: &'static Parameters,
+    pub(super) decorations: Decorations,
+    /// For the few features that need other random numbers than the rest
+    region_random: PositionalRandom,
     layers: Layers,
     seed: i64,
     sea_level: i32,
@@ -125,6 +130,9 @@ impl Overworld {
                 surface_level: compiler.compile(&aquifers.surface_level)?,
             },
             aquifer_random: random_for("minecraft:aquifer"),
+            region_random: random_for("minecraft:worldgen_region_random"),
+            decorations: Decorations::new(parameters, &biomes)?,
+            parameters,
             surface,
             biomes,
             carvers: carvers.collect::<Result<_, _>>()?,
@@ -186,6 +194,75 @@ impl Overworld {
     }
 }
 
+impl Overworld {
+    /// Adds ores, lakes, trees and plants to the chunk in the middle. They can
+    /// reach into the eight chunks around it, so all nine need their ground.
+    /// The chunks are first all along x and then the next z.
+    pub fn decorate(&self, chunks: [&mut ProtoChunk; 9]) {
+        self.with_site(chunks, |site| self.decorations.place(site));
+    }
+
+    pub(super) fn with_site<T>(
+        &self,
+        chunks: [&mut ProtoChunk; 9],
+        action: impl FnOnce(&mut Site<'_>) -> T,
+    ) -> T {
+        let center = chunks[4].pos;
+        let biomes = chunks.each_ref().map(|chunk| Arc::clone(&chunk.biomes));
+        let mut site = Site {
+            world: World {
+                parameters: self.parameters,
+                biomes: &self.biomes,
+                layers: self.layers,
+                sea_level: self.sea_level,
+                seed: self.seed,
+            },
+            area: Area {
+                chunks,
+                biomes: BiomeArea {
+                    center,
+                    radius: 1,
+                    chunks: &biomes,
+                    blur_seed: self.blur_seed,
+                },
+            },
+            random: WorldRandom::mixed(0),
+            region_random: self.region_random.at(center.x * 16, 0, center.z * 16),
+            places: Vec::new(),
+        };
+        action(&mut site)
+    }
+
+    /// The ground of a chunk and the eight around it
+    #[cfg(test)]
+    pub(super) fn area(&self, center: ChunkPos) -> Vec<ProtoChunk> {
+        let biomes = (-2..=2).flat_map(|z| (-2..=2).map(move |x| [x, z]));
+        let biomes = biomes.map(|[x, z]| {
+            Arc::new(self.biomes(ChunkPos {
+                x: center.x + x,
+                z: center.z + z,
+            }))
+        });
+        let biomes = biomes.collect::<Vec<_>>();
+        let chunks = (0..9).map(|index| {
+            let [x, z] = [index % 3, index / 3];
+            let around: [_; 9] = std::array::from_fn(|other| {
+                Arc::clone(&biomes[(z + other / 3) * 5 + x + other % 3])
+            });
+            let pos = ChunkPos {
+                x: center.x + x as i32 - 1,
+                z: center.z + z as i32 - 1,
+            };
+            let mut builder = self.build(pos, &around);
+            builder.fill();
+            builder.cover();
+            builder.carve();
+            builder.finish()
+        });
+        chunks.collect()
+    }
+}
+
 /// Creates the ground of a chunk. The steps share what they calculated.
 #[derive(Debug)]
 pub struct Builder<'a> {
@@ -199,7 +276,8 @@ pub struct Builder<'a> {
 }
 
 impl Builder<'_> {
-    pub fn finish(self) -> ProtoChunk {
+    pub fn finish(mut self) -> ProtoChunk {
+        self.chunk.finish_ground();
         self.chunk
     }
 
@@ -266,7 +344,7 @@ impl Builder<'_> {
             if let Some(top) = top {
                 self.chunk.set(below, top);
                 if top.is_fluid() {
-                    self.chunk.flowing.push(below);
+                    self.chunk.check_later(below);
                 }
             }
         }
@@ -283,7 +361,7 @@ impl Builder<'_> {
         };
         self.chunk.set(block, state);
         if filling.flows {
-            self.chunk.flowing.push(block);
+            self.chunk.check_later(block);
         }
         Some(filling)
     }
@@ -294,6 +372,8 @@ impl Builder<'_> {
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use waterlemon_nbt::Tag;
 
     use super::*;
 
@@ -324,11 +404,47 @@ mod tests {
     }
 
     /// The number of blocks that are not air and a hash of all
-    fn describe_blocks(chunk: &ProtoChunk) -> String {
-        let blocks = chunk.blocks();
+    fn describe_blocks<'a>(chunks: impl IntoIterator<Item = &'a ProtoChunk>) -> String {
+        let blocks = chunks.into_iter().flat_map(ProtoChunk::blocks);
+        let blocks = blocks.copied().collect::<Vec<_>>();
         let count = blocks.iter().filter(|block| **block != BlockState::AIR);
         let ids = blocks.iter().map(|block| u64::from(block.id()));
         format!("{} {}", count.count(), hash(ids))
+    }
+
+    /// Reads the seed and the position of a chunk.
+    fn parse(place: &str) -> (i64, ChunkPos) {
+        let numbers = place.split(' ').map(|word| word.parse().expect("a number"));
+        let numbers: Vec<i64> = numbers.collect();
+        let [x, z] = [numbers[1], numbers[2]].map(|number| number as i32);
+        (numbers[0], ChunkPos { x, z })
+    }
+
+    /// Calls `check` for all entries with the world and the chunk that `place`
+    /// returns. Uses all processors.
+    fn check_chunks<T: Sync>(
+        entries: &[T],
+        place: impl Fn(&T) -> (i64, ChunkPos) + Sync,
+        check: impl Fn(&T, &Overworld, ChunkPos) + Sync,
+    ) {
+        let parameters = Parameters::get().expect("the parameters");
+        let seeds: BTreeSet<_> = entries.iter().map(|entry| place(entry).0).collect();
+        let worlds = seeds.into_iter().map(|seed| {
+            let world = Overworld::new(parameters, Dimension::OVERWORLD, seed);
+            (seed, world.expect("a world"))
+        });
+        let worlds: BTreeMap<_, _> = worlds.collect();
+        let next = AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for _ in 0..std::thread::available_parallelism().map_or(1, usize::from) {
+                scope.spawn(|| {
+                    while let Some(entry) = entries.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        let (seed, pos) = place(entry);
+                        check(entry, &worlds[&seed], pos);
+                    }
+                });
+            }
+        });
     }
 
     /// Creates a chunk and describes it after every step, like the recorder did.
@@ -350,7 +466,7 @@ mod tests {
                 "surface" => builder.cover(),
                 _ => builder.carve(),
             }
-            let blocks = describe_blocks(&builder.chunk);
+            let blocks = describe_blocks([&builder.chunk]);
             results.push(format!("{name} {place} = {blocks}"));
         }
         results
@@ -369,34 +485,70 @@ mod tests {
         let chunks: Vec<_> = lines.chunk_by(|a, b| place(a) == place(b)).collect();
         assert_eq!(chunks.len(), 58);
 
-        let parse = |place: &str| -> (i64, ChunkPos) {
-            let numbers = place.split(' ').map(|word| word.parse().expect("a number"));
-            let numbers: Vec<i64> = numbers.collect();
-            let [x, z] = [numbers[1], numbers[2]].map(|number| number as i32);
-            (numbers[0], ChunkPos { x, z })
-        };
-        let seeds: BTreeSet<_> = chunks
-            .iter()
-            .map(|chunk| parse(place(chunk[0])).0)
-            .collect();
-        let worlds = seeds.into_iter().map(|seed| {
-            let world = Overworld::new(parameters, Dimension::OVERWORLD, seed);
-            (seed, world.expect("a world"))
+        let place_of = |chunk: &&[&'static str]| parse(place(chunk[0]));
+        check_chunks(&chunks, place_of, |chunk, world, pos| {
+            assert_eq!(describe(world, names, place(chunk[0]), pos), *chunk);
         });
-        let worlds: BTreeMap<_, _> = worlds.collect();
+    }
 
-        let next = AtomicUsize::new(0);
-        std::thread::scope(|scope| {
-            for _ in 0..std::thread::available_parallelism().map_or(1, usize::from) {
-                scope.spawn(|| {
-                    while let Some(chunk) = chunks.get(next.fetch_add(1, Ordering::Relaxed)) {
-                        let place = place(chunk[0]);
-                        let (seed, pos) = parse(place);
-                        let results = describe(&worlds[&seed], names, place, pos);
-                        assert_eq!(results, *chunk);
-                    }
-                });
-            }
+    /// Recorded from the official classes like `features.txt`
+    #[test]
+    fn chests_spawners_and_nests_are_filled() {
+        let parameters = Parameters::get().expect("the parameters");
+        let world = Overworld::new(parameters, Dimension::OVERWORLD, 1).expect("a world");
+        let mut chunks = world.area(ChunkPos { x: 54, z: 16 });
+        let area: &mut [ProtoChunk; 9] = chunks.as_mut_slice().try_into().expect("nine");
+        world.decorate(area.each_mut());
+        let contents: BTreeMap<_, _> = chunks.iter().flat_map(|chunk| &chunk.contents).collect();
+        assert_eq!(contents.len(), 4);
+        let int = |tag: &Tag| match tag {
+            Tag::Int(value) => *value,
+            _ => panic!("{tag:?}"),
+        };
+        for (pos, seed) in [
+            ([870, 19, 265], -3_180_891_921_947_284_484),
+            ([864, 19, 269], -1_417_168_664_453_922_731),
+        ] {
+            let chest = contents[&pos];
+            assert_eq!(chest["LootTableSeed"], Tag::Long(seed));
+            let loot = Tag::String("minecraft:chests/simple_dungeon".into());
+            assert_eq!(chest["LootTable"], loot);
+        }
+        let spawner = contents[&[867, 19, 267]];
+        let expected = r#""minecraft:zombie""#;
+        assert!(
+            format!("{:?}", spawner["SpawnData"]).contains(expected),
+            "{spawner:?}"
+        );
+        let Tag::List(bees) = &contents[&[869, 71, 258]]["bees"] else {
+            panic!("no bees");
+        };
+        let ticks = bees.iter().map(|bee| match bee {
+            Tag::Compound(bee) => int(&bee["ticks_in_hive"]),
+            _ => panic!("{bee:?}"),
         });
+        assert_eq!(ticks.collect::<Vec<_>>(), [42, 378]);
+    }
+
+    #[test]
+    fn decorated_chunks_are_those_of_vanilla() {
+        let lines = include_str!("data/features.txt").lines();
+        let lines = lines.filter(|line| !line.starts_with('#'));
+        let lines: Vec<_> = lines.filter_map(|line| line.split_once(" = ")).collect();
+        assert_eq!(lines.len(), 45);
+        check_chunks(
+            &lines,
+            |(place, _)| parse(place),
+            |(place, expected), world, pos| {
+                let mut chunks = world.area(pos);
+                let chunks: &mut [ProtoChunk; 9] = chunks.as_mut_slice().try_into().expect("nine");
+                world.decorate(chunks.each_mut());
+                let entities = chunks.iter().flat_map(ProtoChunk::blocks);
+                let entities = entities.filter(|block| block.block_facts().entity_type.is_some());
+                let result = format!("{} {}", entities.count(), describe_blocks(&*chunks));
+                let (blocks, entities) = expected.rsplit_once(' ').expect("three numbers");
+                assert_eq!(result, format!("{entities} {blocks}"), "{place}");
+            },
+        );
     }
 }
