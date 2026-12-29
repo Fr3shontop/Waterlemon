@@ -9,7 +9,6 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use tokio::runtime::Runtime;
-use tokio::signal::ctrl_c;
 use tokio::sync::mpsc::Sender;
 use tracing::{error, info, warn};
 use waterlemon_auth::{DISCOVERY_URL, KeyError, ServerKey, SessionService};
@@ -180,7 +179,7 @@ async fn serve(config: Config, players: Sender<NewPlayer>) -> Result<(), ServerE
 
     let stop = async {
         let result = tokio::select! {
-            result = ctrl_c() => result,
+            result = stop_signal() => result,
             // Only after a mistake in the server.
             () = players.closed() => Ok(()),
         };
@@ -188,6 +187,32 @@ async fn serve(config: Config, players: Sender<NewPlayer>) -> Result<(), ServerE
         result
     };
     server.run(stop).await.map_err(ServerError::Signal)
+}
+
+/// Waits until somebody presses Ctrl+C or a service manager ends the server.
+#[cfg(unix)]
+async fn stop_signal() -> io::Result<()> {
+    use tokio::signal::unix::{SignalKind, signal};
+
+    let mut terminate = signal(SignalKind::terminate())?;
+    tokio::select! {
+        result = tokio::signal::ctrl_c() => result,
+        _ = terminate.recv() => Ok(()),
+    }
+}
+
+/// Waits until somebody presses Ctrl+C or closes the window of the console.
+/// Windows gives the server a few seconds then.
+#[cfg(windows)]
+async fn stop_signal() -> io::Result<()> {
+    use tokio::signal::windows::{ctrl_break, ctrl_close};
+
+    let (mut ctrl_break, mut close) = (ctrl_break()?, ctrl_close()?);
+    tokio::select! {
+        result = tokio::signal::ctrl_c() => result,
+        _ = ctrl_break.recv() => Ok(()),
+        _ = close.recv() => Ok(()),
+    }
 }
 
 fn max_level(level: LogLevel) -> tracing::Level {

@@ -260,6 +260,34 @@ fn world_is_created_once_and_opened_again() {
     assert_contains(&server.log, &["my world"]);
 }
 
+/// Tests cannot send signals on Windows without unsafe code.
+#[cfg(unix)]
+#[test]
+fn world_is_saved_when_the_server_is_stopped() {
+    use waterlemon_world::{Generator, Storage};
+
+    let config = "[network]\naddress = \"127.0.0.1:0\"\n\n[world]\ngenerator = \"flat\"\n";
+    let dir = workdir("stopped", &[("server.toml", config)]);
+    let _ = fs::remove_dir_all(dir.join("world"));
+    let mut last_time = 0;
+    for signal in ["-INT", "-TERM"] {
+        let mut server = RunningServer::start(&dir, &[]);
+        // The world gets older. It is saved regularly only after a minute.
+        std::thread::sleep(Duration::from_secs(1));
+        let id = server.process.id().to_string();
+        let kill = Command::new("kill").args([signal, &id]).status();
+        assert!(kill.expect("run kill").success());
+        let status = server.process.wait().expect("a running server");
+        assert_eq!(status.code(), Some(0), "{signal}");
+
+        let (storage, level) =
+            Storage::open(&dir.join("world"), Generator::Flat).expect("a saved world");
+        assert!(level.time > last_time, "{signal}: {}", level.time);
+        last_time = level.time;
+        storage.close(Vec::new(), &level).expect("a working disk");
+    }
+}
+
 #[test]
 fn new_world_gets_the_configured_or_a_random_seed() {
     let seed = |name: &str, setting: &str| {

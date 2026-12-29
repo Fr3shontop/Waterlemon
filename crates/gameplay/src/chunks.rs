@@ -218,7 +218,7 @@ impl Chunks {
 #[allow(clippy::expect_used)]
 mod tests {
     use std::thread::sleep;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use waterlemon_common::TARGET_VERSION;
     use waterlemon_nbt::Tag;
@@ -264,21 +264,18 @@ mod tests {
                 ("Health".into(), Tag::Int(health)),
             ])
         };
-        // Nobody takes the chunks, so all threads have to wait at some time and
-        // their queues stay full.
-        let regions: Vec<_> = (0..4).map(|x| ChunkPos { x: x * 32, z: 0 }).collect();
-        let mut last = Instant::now();
-        while last.elapsed() < Duration::from_millis(500) {
-            if regions.iter().any(|pos| storage.load(*pos)) {
-                last = Instant::now();
-            } else {
-                sleep(Duration::from_millis(1));
-            }
-        }
         let mut chunks = Chunks::new(storage);
+        let regions = [0, 32, 64, 96].map(|x| ChunkPos { x, z: 0 });
         for health in [1, 2] {
-            chunks.save_players([(id, player(health))]);
-            assert_eq!(chunks.unsaved_players.len(), 1);
+            // Nobody takes the chunks. So all threads have to wait at some time
+            // and their queues stay full, no matter how slow the computer is.
+            loop {
+                while regions.iter().any(|pos| chunks.storage.load(*pos)) {}
+                chunks.save_players([(id, player(health))]);
+                if !chunks.unsaved_players.is_empty() {
+                    break;
+                }
+            }
             let data = chunks.player(id).expect("an answer").expect("usable");
             assert_eq!(data, Some(player(health)));
         }
