@@ -48,6 +48,7 @@ c move rot: 39ac020140e0
 c rotate_head: 55ac0240
 c entity_event: 220000012c03
 c data flags: 65ac02000002ff
+c data spectator: 65ac02000020ff
 c data pose: 65ac02061405ff
 c data item: 65ac020807019708010003c801ff
 c data health: 65ac02090341480000ff

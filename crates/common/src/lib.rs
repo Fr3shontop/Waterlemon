@@ -105,6 +105,21 @@ pub struct Rotation {
     pub pitch: f32,
 }
 
+impl Rotation {
+    /// A vector of length 1 in the direction of the view.
+    pub fn direction(self) -> Vec3 {
+        let (yaw, pitch) = (
+            f64::from(self.yaw).to_radians(),
+            f64::from(self.pitch).to_radians(),
+        );
+        Vec3::new(
+            -yaw.sin() * pitch.cos(),
+            -pitch.sin(),
+            yaw.cos() * pitch.cos(),
+        )
+    }
+}
+
 /// The position of a block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct BlockPos {
@@ -295,6 +310,20 @@ mod tests {
         }
         for direction in Direction::HORIZONTAL {
             assert_eq!(Direction::from_yaw(direction.yaw()), direction);
+        }
+    }
+
+    #[test]
+    fn view_has_a_direction() {
+        for (yaw, pitch, expected) in [
+            (0.0, 0.0, Vec3::new(0.0, 0.0, 1.0)),
+            (90.0, 0.0, Vec3::new(-1.0, 0.0, 0.0)),
+            (180.0, 0.0, Vec3::new(0.0, 0.0, -1.0)),
+            (77.0, 90.0, Vec3::new(0.0, -1.0, 0.0)),
+            (77.0, -90.0, Vec3::new(0.0, 1.0, 0.0)),
+        ] {
+            let direction = Rotation { yaw, pitch }.direction();
+            assert!((direction - expected).length_squared() < 1.0e-12);
         }
     }
 

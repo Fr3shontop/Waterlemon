@@ -1,21 +1,24 @@
 //! What happens in every tick.
 
+mod chat;
 mod digging;
+mod items;
 mod placing;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use tokio::sync::mpsc::Receiver;
 use tokio::sync::mpsc::error::TryRecvError;
 use tracing::{debug, info};
 use waterlemon_common::{BlockPos, ChunkPos, GameProfile, Random, Rotation, Vec3};
-use waterlemon_protocol::play::{Clientbound, Login, Serverbound};
+use waterlemon_protocol::play::{Clientbound, EntityData, GameMode, Login, Serverbound, Swing};
 use waterlemon_world::{Chunk, Generator, HeightMap, Level, Storage, StorageError};
 
 use crate::chunks::{Chunks, Request};
 use crate::movement::{InvalidMovement, PlayerPosition, Step};
 use crate::player::{Player, encode};
+use crate::tracking::Tracked;
 use crate::view::{at_offset, nearest_first};
 use crate::world::World;
 use crate::{ChunkBatch, DIMENSION, MAX_WAITING_PACKETS, NewPlayer, Outgoing, Settings};
@@ -40,6 +43,8 @@ pub struct Game {
     arriving: Vec<NewPlayer>,
     /// By the ID of their entity.
     players: BTreeMap<i32, Player>,
+    /// What the clients know about players and other entities
+    tracked: BTreeMap<i32, Tracked>,
     /// How far the chunks reach that players get. The client only shows a chunk
     /// when it has all chunks around it, so this is one more than it shows.
     sent_radius: u8,
@@ -64,6 +69,7 @@ impl Game {
             joins,
             arriving: Vec::new(),
             players: BTreeMap::new(),
+            tracked: BTreeMap::new(),
         }
     }
 
@@ -77,6 +83,7 @@ impl Game {
         self.tick_players();
         self.send_changes();
         self.update_views();
+        self.track_entities();
         if self.world.level.time % TIME_INTERVAL == 0 {
             let time = self.time_packet();
             self.broadcast(&time);
@@ -159,18 +166,38 @@ impl Game {
             sea_level: self.world.level.generator.sea_level(),
             online_mode: self.settings.online_mode,
         }));
+        player.send(&Clientbound::Abilities {
+            game_mode,
+            is_flying: false,
+        });
+        player.send(&Clientbound::HeldSlot(player.inventory.selected()));
         let teleport = player.position.teleport();
         player.send(&teleport);
+        for other in self.players.values() {
+            player.send(&Clientbound::PlayerInfo {
+                profile: &other.profile,
+                game_mode: other.game_mode,
+            });
+        }
+        player.send(&self.time_packet());
+        player.send(&Clientbound::SpawnPosition {
+            dimension: DIMENSION.name,
+            block: self.world.level.spawn,
+        });
+        player.send(&Clientbound::ChunksLoadStart);
+        player.send(&Clientbound::ChunkCenter(player.view.center()));
+        player.send(&Clientbound::EntityData {
+            entity: id,
+            data: &[EntityData::WholeSkin],
+        });
+        self.world.chunks.need(player.view.center(), &self.around);
         let profile = player.profile.clone();
-        player.send(&Clientbound::PlayerInfo {
+        self.players.insert(id, player);
+        self.broadcast(&Clientbound::PlayerInfo {
             profile: &profile,
             game_mode,
         });
-        player.send(&self.time_packet());
-        player.send(&Clientbound::ChunksLoadStart);
-        player.send(&Clientbound::ChunkCenter(player.view.center()));
-        self.world.chunks.need(player.view.center(), &self.around);
-        self.players.insert(id, player);
+        self.announce_player("multiplayer.player.joined", &profile.name);
     }
 
     /// Tells the player why the connection ends and removes the player.
@@ -189,6 +216,8 @@ impl Game {
             self.world
                 .chunks
                 .release(player.view.center(), &self.around);
+            self.broadcast(&Clientbound::PlayerLeft(player.profile.id));
+            self.announce_player("multiplayer.player.left", &player.profile.name);
         }
     }
 
@@ -229,10 +258,33 @@ impl Game {
                 sequence,
             } => return self.dig(id, action, block, sequence),
             Serverbound::UseOn(action) => return self.use_on(id, action),
+            Serverbound::Chat(message) => return self.chat(id, message),
+            Serverbound::ChatCommand(command) => return self.run_command(id, &command),
+            Serverbound::Drop { whole_stack } => return self.throw_held(id, whole_stack),
+            Serverbound::Click(click) => return self.click(id, &click),
+            Serverbound::CloseContainer => return self.close_inventory(id),
+            Serverbound::CreativeSlot { slot, stack } => {
+                return self.set_creative_slot(id, slot, stack);
+            }
+            Serverbound::HoldSlot(slot) => {
+                player.inventory.select(slot);
+                return;
+            }
+            Serverbound::SwapHands => {
+                if player.game_mode != GameMode::Spectator {
+                    player.inventory.swap_hands();
+                }
+                return;
+            }
             Serverbound::Sneak(is_sneaking) => {
                 player.is_sneaking = is_sneaking;
                 return;
             }
+            Serverbound::Sprint(is_sprinting) => {
+                player.is_sprinting = is_sprinting;
+                return;
+            }
+            Serverbound::Swing => return self.swing(id, Swing::MainHand),
             // The network handles the first one.
             _ => return,
         };
@@ -263,12 +315,23 @@ impl Game {
         let ids: Vec<_> = self.players.keys().copied().collect();
         for id in ids {
             self.keep_digging(id);
+            self.pick_up(id);
             if let Some(player) = self.players.get_mut(&id) {
+                player.creative_throws.tick();
+                player.messages.tick();
                 player.position.tick();
                 if player.position.floats_too_long() {
                     self.disconnect(id, FLYING);
                 }
             }
+        }
+    }
+
+    /// Moves an arm of a player for everybody else.
+    fn swing(&mut self, id: i32, swing: Swing) {
+        if let Some(player) = self.players.get(&id) {
+            let packet = Clientbound::Swing { entity: id, swing };
+            self.world.show(player.position.chunk(), Some(id), &packet);
         }
     }
 
@@ -296,6 +359,77 @@ impl Game {
             // the real blocks before.
             if let Some(sequence) = player.handled_action.take() {
                 player.send(&Clientbound::AcknowledgeChanges { sequence });
+            }
+            player.show_inventory();
+        }
+    }
+
+    /// Tells the clients what the entities do that they can see.
+    fn track_entities(&mut self) {
+        let players = self.players.iter();
+        let mut looks: Vec<_> = players
+            .map(|(id, player)| (*id, player.look(), false))
+            .collect();
+        for (id, entity) in &mut self.world.entities {
+            let is_surprising = std::mem::take(&mut entity.is_surprising);
+            looks.push((*id, entity.look(), is_surprising));
+        }
+
+        let ids: BTreeSet<_> = looks.iter().map(|(id, ..)| *id).collect();
+        let gone: Vec<_> = self
+            .tracked
+            .keys()
+            .filter(|id| !ids.contains(id))
+            .copied()
+            .collect();
+        self.tracked.retain(|id, _| ids.contains(id));
+        let mut lost: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
+        for (watcher, player) in &mut self.players {
+            let known = gone.iter().filter(|id| player.seen.remove(id));
+            lost.insert(*watcher, known.copied().collect());
+        }
+
+        let view = f64::from(self.settings.view_distance) * 16.0;
+        for (id, look, is_surprising) in looks {
+            let tracked = self
+                .tracked
+                .entry(id)
+                .or_insert_with(|| Tracked::new(look.clone()));
+            let chunk = BlockPos::from(look.position).into();
+            let range = look.entity_type.range.min(view);
+            let is_visible = |watcher: &Player| {
+                let way = look.position - watcher.position.position();
+                way.horizontal_squared() <= range * range
+                    && (!look.is_spectator || watcher.game_mode == GameMode::Spectator)
+                    && watcher.view.has(chunk)
+            };
+            let mut introduction = None;
+            for (watcher, player) in &mut self.players {
+                if *watcher == id {
+                    continue;
+                }
+                let is_visible = is_visible(player);
+                if is_visible && player.seen.insert(id) {
+                    for packet in introduction.get_or_insert_with(|| tracked.introduce(id)) {
+                        player.send_encoded(Arc::clone(packet));
+                    }
+                } else if !is_visible && player.seen.remove(&id) {
+                    lost.entry(*watcher).or_default().push(id);
+                }
+            }
+            for packet in tracked.update(id, &look, is_surprising) {
+                for player in self.players.values_mut() {
+                    if player.seen.contains(&id) {
+                        player.send_encoded(Arc::clone(&packet));
+                    }
+                }
+            }
+        }
+        for (watcher, lost) in lost {
+            if let Some(player) = self.players.get_mut(&watcher)
+                && !lost.is_empty()
+            {
+                player.send(&Clientbound::RemoveEntities(&lost));
             }
         }
     }

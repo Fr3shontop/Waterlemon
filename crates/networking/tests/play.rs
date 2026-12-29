@@ -22,10 +22,47 @@ const FORGET_CHUNK: u8 = 38;
 const GAME_EVENT: u8 = 39;
 const CHUNK: u8 = 46;
 const LOGIN: u8 = 50;
+const ABILITIES: u8 = 65;
 const PLAYER_INFO: u8 = 71;
 const POSITION: u8 = 73;
 const CHUNK_CENTER: u8 = 96;
+const SPAWN_POSITION: u8 = 99;
+const ENTITY_DATA: u8 = 101;
+const HELD_SLOT: u8 = 107;
 const TIME: u8 = 115;
+const MESSAGE: u8 = 124;
+const INVENTORY: u8 = 18;
+
+/// Packets that can come at any moment: the time, messages and everything about
+/// the players in the list and their entities.
+const AT_ANY_MOMENT: [u8; 12] = [
+    TIME,
+    MESSAGE,
+    PLAYER_INFO,
+    ENTITY_DATA,
+    // Entities appear, move in several ways, turn and disappear.
+    1,
+    35,
+    54,
+    55,
+    57,
+    85,
+    78,
+    // A player leaves the list.
+    70,
+];
+
+/// What else a new player gets before the first chunks.
+const WELCOME: [u8; 8] = [
+    LOGIN,
+    ABILITIES,
+    HELD_SLOT,
+    POSITION,
+    SPAWN_POSITION,
+    GAME_EVENT,
+    CHUNK_CENTER,
+    INVENTORY,
+];
 
 /// Chunks that a player gets: a square around the own chunk.
 const CHUNKS: usize = (2 * SENT_DISTANCE as usize + 1).pow(2);
@@ -56,14 +93,19 @@ fn move_to(x: f64, z: f64) -> Vec<u8> {
 }
 
 impl Client {
-    /// Returns the next packet, except for the time, which can come at any
-    /// moment.
+    /// Returns the next packet, except for those that can come at any moment.
     async fn next(&mut self) -> Vec<u8> {
         loop {
             let packet = self.receive().await.expect("a packet");
-            if packet[0] != TIME {
+            if !AT_ANY_MOMENT.contains(&packet[0]) {
                 return packet;
             }
+        }
+    }
+
+    async fn expect_welcome(&mut self) {
+        for id in WELCOME {
+            assert_eq!(self.next().await[0], id);
         }
     }
 
@@ -104,9 +146,7 @@ impl Client {
     /// all chunks.
     async fn enter(address: SocketAddr, name: &str) -> Self {
         let mut client = Self::join(address, name).await;
-        for id in [LOGIN, POSITION, PLAYER_INFO, GAME_EVENT, CHUNK_CENTER] {
-            assert_eq!(client.next().await[0], id);
-        }
+        client.expect_welcome().await;
         client.confirm_teleport(1, 0.5, 0.5).await;
         let mut chunks = 0;
         while chunks < CHUNKS {
@@ -116,7 +156,8 @@ impl Client {
         client
     }
 
-    /// Makes sure that the server sends nothing except for the time.
+    /// Makes sure that the server sends nothing except for packets that can
+    /// come at any moment.
     async fn expect_silence(&mut self) {
         let packet = timeout(Duration::from_millis(300), self.next()).await;
         assert!(packet.is_err(), "unexpected packet: {packet:x?}");
@@ -142,18 +183,42 @@ async fn player_gets_the_registries_and_enters_the_world() {
     let expected = [&[1, 13, 15][..], &[7; 32], &[14, 3]].concat();
     assert_eq!(ids, expected);
 
-    let login = client.next().await;
-    assert_eq!(login[0], LOGIN);
-    assert!(String::from_utf8_lossy(&login).contains("minecraft:overworld"));
-    let position = client.next().await;
-    assert_eq!(position[..2], [POSITION, 1]);
+    let mut packets = Vec::new();
+    while packets
+        .last()
+        .is_none_or(|packet: &Vec<u8>| packet[0] != INVENTORY)
+    {
+        let packet = client.receive().await.expect("a packet");
+        packets.push(packet);
+    }
+    let ids: Vec<_> = packets.iter().map(|packet| packet[0]).collect();
+    // The players who are already there come before the own entry.
+    let expected = [
+        LOGIN,
+        ABILITIES,
+        HELD_SLOT,
+        POSITION,
+        PLAYER_INFO,
+        TIME,
+        SPAWN_POSITION,
+        GAME_EVENT,
+        CHUNK_CENTER,
+        ENTITY_DATA,
+        PLAYER_INFO,
+        MESSAGE,
+        INVENTORY,
+    ];
+    assert_eq!(ids, expected);
+    let has = |index: usize, text| String::from_utf8_lossy(&packets[index]).contains(text);
+    assert!(has(0, "minecraft:overworld"));
+    let position = &packets[3];
+    assert_eq!(position[1], 1);
     assert_eq!(position[2..10], 0.5_f64.to_be_bytes());
     assert_eq!(position[10..18], (-60.0_f64).to_be_bytes());
-    let info = client.next().await;
-    assert_eq!(info[0], PLAYER_INFO);
-    assert!(String::from_utf8_lossy(&info).contains("Player_1"));
-    assert_eq!(client.next().await, [GAME_EVENT, 13, 0, 0, 0, 0]);
-    assert_eq!(client.next().await, [CHUNK_CENTER, 0, 0]);
+    assert!(has(4, "Player_2") && has(10, "Player_1"));
+    assert_eq!(packets[7], [GAME_EVENT, 13, 0, 0, 0, 0]);
+    assert_eq!(packets[8], [CHUNK_CENTER, 0, 0]);
+    assert!(has(11, "multiplayer.player.joined") && has(11, "Player_1"));
     // The player's own chunk comes first.
     assert_eq!(client.batch().await[0], (0, 0));
 }
@@ -163,9 +228,7 @@ async fn chunks_wait_until_the_client_is_ready() {
     let address = server().await;
     let _other = Client::enter(address, "Player_2").await;
     let mut client = Client::join(address, "Player_1").await;
-    for _ in 0..5 {
-        client.next().await;
-    }
+    client.expect_welcome().await;
 
     let mut chunks = client.batch().await;
     assert_eq!(chunks.len(), 9);
@@ -278,7 +341,7 @@ async fn invalid_packets_end_only_that_session() {
         let mut client = Client::enter(address, "Player_1").await;
         client.send(packet).await;
         while let Some(packet) = client.receive().await {
-            assert_eq!(packet[0], TIME, "{name}");
+            assert!(AT_ANY_MOMENT.contains(&packet[0]), "{name}");
         }
         witness.send(&move_to(1.0, 0.5)).await;
         assert!(witness.receive().await.is_some(), "{name}");
@@ -297,10 +360,7 @@ async fn unsupported_packets_and_long_mod_messages_are_ignored() {
     client.send(b"\x31\x02hi").await;
     client.send(&[13]).await;
 
-    assert_eq!(client.next().await[0], LOGIN);
-    for _ in 0..4 {
-        client.next().await;
-    }
+    client.expect_welcome().await;
     client.batch().await;
     client.acknowledge_batch(1.0).await;
     assert_eq!(client.batch().await.len(), 1);

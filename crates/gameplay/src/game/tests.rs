@@ -17,11 +17,14 @@ use waterlemon_world::BlockState;
 
 use super::*;
 use crate::MAX_WAITING_TICKS;
-use crate::entities::Kind;
+use crate::entities::{Entity, Kind};
 use crate::testing::{stack, state};
 
+mod chat;
 mod digging;
+mod items;
 mod placing;
+mod tracking;
 
 /// The client gets one more chunk in every direction.
 const VIEW_DISTANCE: u8 = 1;
@@ -156,6 +159,17 @@ impl World {
 
     fn set(&mut self, pos: BlockPos, name: &str) {
         assert!(self.game.world.change_block(pos, state(name)));
+    }
+
+    /// Drops an item that can be picked up at once.
+    fn drop_item(&mut self, name: &str, count: u8, position: Vec3, motion: Vec3) -> i32 {
+        let kind = Kind::Item {
+            stack: stack(name, count),
+            pickup_delay: 0,
+        };
+        let world = &mut self.game.world;
+        let item = Entity::new(kind, position, motion, &mut world.random);
+        world.spawn(item)
     }
 
     /// The names and numbers of the items on the ground.

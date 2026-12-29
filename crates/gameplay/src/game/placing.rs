@@ -1,7 +1,7 @@
 //! Clicks on blocks: opening doors and placing new blocks.
 
 use waterlemon_common::{BlockPos, Direction, Vec3};
-use waterlemon_protocol::play::{Clientbound, GameMode, UseOn};
+use waterlemon_protocol::play::{Clientbound, GameMode, Swing, UseOn};
 use waterlemon_world::BlockState;
 
 use super::Game;
@@ -16,6 +16,10 @@ impl Game {
             return;
         };
         player.handled_action = player.handled_action.max(Some(click.sequence));
+        // The client may have used up an item already.
+        player
+            .shown
+            .forget_hand(&player.inventory, click.is_off_hand);
         let from_center = click.cursor - Vec3::new(0.5, 0.5, 0.5);
         let is_near = |distance: f64| distance.abs() <= 1.0;
         let is_possible = player.can_reach(click.block)
@@ -34,10 +38,15 @@ impl Game {
             .iter()
             .any(|hand| inventory.hand(*hand).is_some());
         let looks_for_place = player.is_sneaking && holds_something;
-        if !looks_for_place && !click.is_off_hand && self.open(id, click.block) {
-            return;
+        let can_open = !looks_for_place && !click.is_off_hand;
+        if can_open && self.open(id, click.block) || self.place(id, &click, *side) {
+            let hand = if click.is_off_hand {
+                Swing::OffHand
+            } else {
+                Swing::MainHand
+            };
+            self.swing(id, hand);
         }
-        self.place(id, &click, *side);
     }
 
     /// Opens or closes a door, a trapdoor or a gate. Returns `false` if the
@@ -74,17 +83,17 @@ impl Game {
         true
     }
 
-    /// Places a block from the hand if there is room for it.
-    fn place(&mut self, id: i32, click: &UseOn, side: Direction) {
+    /// Places a block from the hand. Returns `false` if there is no room for it.
+    fn place(&mut self, id: i32, click: &UseOn, side: Direction) -> bool {
         let Some(player) = self.players.get(&id) else {
-            return;
+            return false;
         };
         let Some(stack) = player.inventory.hand(click.is_off_hand) else {
-            return;
+            return false;
         };
         let facts = stack.facts();
         let (Some(block), true) = (facts.block, player.can_build()) else {
-            return;
+            return false;
         };
         let (is_sneaking, rotation) = (player.is_sneaking, player.position.rotation());
         let grows = |pos, side| {
@@ -124,20 +133,20 @@ impl Game {
         } else if is_free(next) {
             (next, new_at(next))
         } else {
-            return;
+            return false;
         };
         let Some(state) = state else {
-            return;
+            return false;
         };
         // The other half of a door or a bed
         let other = blocks::other_part(state)
             .filter(|_| self.world.block(pos).block_id() != block)
             .map(|side| pos.next(side));
         if other.is_some_and(|other| !self.world.is_changeable(other)) {
-            return;
+            return false;
         }
         if self.is_occupied(pos, state) || !self.world.change_block(pos, state) {
-            return;
+            return false;
         }
         if let Some(other) = other {
             let state = blocks::opposite_part(state);
@@ -159,6 +168,7 @@ impl Game {
         {
             item::take(player.inventory.hand_mut(click.is_off_hand), 1);
         }
+        true
     }
 
     /// Whether somebody stands where the block would be.

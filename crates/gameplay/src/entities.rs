@@ -38,6 +38,8 @@ pub enum Kind {
     },
     FallingBlock {
         state: BlockState,
+        /// Where it was before
+        start: BlockPos,
     },
 }
 
@@ -120,7 +122,7 @@ impl World {
             entity.age = entity.age.saturating_add(1);
             let is_left = match entity.kind {
                 Kind::Item { .. } => self.move_item(id, &mut entity),
-                Kind::FallingBlock { state } => self.move_falling_block(&mut entity, state),
+                Kind::FallingBlock { state, .. } => self.move_falling_block(&mut entity, state),
             };
             if is_left && entity.position.y >= f64::from(DIMENSION.min_y) - VOID_DEPTH {
                 self.entities.insert(id, entity);

@@ -1,3 +1,5 @@
+use waterlemon_protocol::play::Swing;
+
 use super::*;
 
 const TOP: usize = 1;
@@ -489,4 +491,60 @@ fn world_ends_at_its_highest_block() {
     game.assert_block(top, "stone");
     assert!(game.place("dirt", click(top, 3)));
     game.assert_block(BlockPos { z: 2, ..top }, "dirt");
+}
+
+#[test]
+fn client_gets_the_stack_again_after_a_refused_placement() {
+    let mut game = Builder::new();
+    game.world.hold(1, "stone", 2);
+    game.world.game.tick();
+    // The player stands there, but the client may have used up an item.
+    let below = BlockPos { x: 0, ..GROUND };
+    game.click(click(below, TOP));
+    assert_eq!(game.world.held(1), Some(("stone", 2)));
+    game.client.receive();
+    let again = Clientbound::Slot {
+        state: 3,
+        slot: 36,
+        stack: Some(stack("stone", 2).view()),
+    };
+    assert!(game.client.find(&again).is_some());
+}
+
+#[test]
+fn others_see_who_places_and_opens() {
+    let mut game = Builder::new();
+    let mut other = game.world.enter(2);
+    let mut swings = |world: &mut World, swing| {
+        world.game.tick();
+        other.receive();
+        let packet = Clientbound::Swing { entity: 1, swing };
+        let is_seen = other.find(&packet).is_some();
+        other.received.clear();
+        is_seen
+    };
+    assert!(game.place("stone", click(GROUND, TOP)));
+    assert!(swings(&mut game.world, Swing::MainHand));
+    // Nothing happens because the block is there already.
+    assert!(!game.place("stone", click(GROUND, TOP)));
+    assert!(!swings(&mut game.world, Swing::MainHand));
+
+    game.client.send(Serverbound::SwapHands);
+    game.click(UseOn {
+        is_off_hand: true,
+        ..click(PLACE, TOP)
+    });
+    game.assert_block(ABOVE, "stone");
+    assert!(swings(&mut game.world, Swing::OffHand));
+
+    let door = BlockPos { x: 3, y: -60, z: 2 };
+    game.world.set(door, "oak_trapdoor");
+    game.click(click(door, TOP));
+    assert!(swings(&mut game.world, Swing::MainHand));
+    game.client.receive();
+    let own = Clientbound::Swing {
+        entity: 1,
+        swing: Swing::MainHand,
+    };
+    assert!(game.client.find(&own).is_none());
 }

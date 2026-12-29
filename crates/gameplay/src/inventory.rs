@@ -524,6 +524,18 @@ impl ShownInventory {
         }
     }
 
+    /// The client has changed the main hand by itself, e.g. by throwing an item
+    /// away.
+    pub fn has_changed_hand(&mut self, inventory: &Inventory) {
+        let slot = inventory.hand_slot(false);
+        self.slots[slot] = Some(inventory.view(slot));
+    }
+
+    /// The client may show anything in this hand now.
+    pub fn forget_hand(&mut self, inventory: &Inventory, is_off_hand: bool) {
+        self.slots[inventory.hand_slot(is_off_hand)] = None;
+    }
+
     /// The client may show anything now.
     pub fn forget(&mut self) {
         self.needs_everything = true;

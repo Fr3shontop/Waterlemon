@@ -275,6 +275,7 @@ pub enum EntityData {
     Flags {
         is_sneaking: bool,
         is_sprinting: bool,
+        is_invisible: bool,
     },
     Pose {
         is_sneaking: bool,
@@ -712,9 +713,12 @@ impl EntityData {
             Self::Flags {
                 is_sneaking,
                 is_sprinting,
+                is_invisible,
             } => {
                 start(0, 0);
-                writer.u8(u8::from(is_sneaking) << 1 | u8::from(is_sprinting) << 3);
+                let flags = [(is_sneaking, 1), (is_sprinting, 3), (is_invisible, 5)];
+                let flags = flags.map(|(is_set, bit)| u8::from(is_set) << bit);
+                writer.u8(flags.into_iter().sum());
             }
             Self::Pose { is_sneaking } => {
                 start(6, 20);
@@ -740,8 +744,8 @@ impl EntityData {
     }
 }
 
-/// A full turn has 256 steps.
-fn angle(degrees: f32) -> u8 {
+/// An angle as clients get it. A full turn has 256 steps.
+pub fn angle(degrees: f32) -> u8 {
     (degrees * 256.0 / 360.0).floor() as i32 as u8
 }
 

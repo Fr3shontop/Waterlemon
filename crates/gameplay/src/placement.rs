@@ -178,12 +178,12 @@ pub fn with_water(state: BlockState, is_wet: bool) -> BlockState {
 }
 
 /// All directions, starting with the one in which the player looks.
-fn nearest_directions(Rotation { yaw, pitch }: Rotation) -> [Direction; 6] {
-    let (yaw, pitch) = (f64::from(yaw).to_radians(), f64::from(pitch).to_radians());
+fn nearest_directions(rotation: Rotation) -> [Direction; 6] {
+    let Vec3 { x, y, z } = rotation.direction();
     let look = [
-        (Direction::East, Direction::West, -yaw.sin() * pitch.cos()),
-        (Direction::Up, Direction::Down, -pitch.sin()),
-        (Direction::South, Direction::North, yaw.cos() * pitch.cos()),
+        (Direction::East, Direction::West, x),
+        (Direction::Up, Direction::Down, y),
+        (Direction::South, Direction::North, z),
     ];
     let mut axes = look.map(|(positive, negative, part)| {
         let towards = if part > 0.0 { positive } else { negative };

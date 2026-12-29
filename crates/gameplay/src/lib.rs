@@ -20,6 +20,7 @@ mod placement;
 mod player;
 #[cfg(test)]
 mod testing;
+mod tracking;
 mod view;
 mod world;
 

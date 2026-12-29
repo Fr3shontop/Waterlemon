@@ -650,6 +650,15 @@ fn packets_about_blocks_and_entities_match_vanilla() {
             data(EntityData::Flags {
                 is_sneaking: true,
                 is_sprinting: false,
+                is_invisible: false,
+            }),
+        ),
+        (
+            "spectator",
+            data(EntityData::Flags {
+                is_sneaking: false,
+                is_sprinting: false,
+                is_invisible: true,
             }),
         ),
         ("pose", data(EntityData::Pose { is_sneaking: true })),

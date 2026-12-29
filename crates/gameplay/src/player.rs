@@ -1,5 +1,6 @@
 //! The players in the game.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use tokio::sync::mpsc::{Receiver, Sender};
@@ -9,7 +10,7 @@ use waterlemon_data::Aabb;
 use waterlemon_protocol::play::{Clientbound, GameMode, Serverbound};
 
 use crate::game::Digging;
-use crate::inventory::Inventory;
+use crate::inventory::{Inventory, ShownInventory};
 use crate::movement::{PlayerPosition, SNEAKING_HEIGHT, WIDTH};
 use crate::view::ChunkView;
 use crate::{NewPlayer, Outgoing, physics};
@@ -34,7 +35,15 @@ pub struct Player {
     pub batches: Batches,
     pub game_mode: GameMode,
     pub is_sneaking: bool,
+    pub is_sprinting: bool,
     pub inventory: Inventory,
+    /// What the client knows of the inventory
+    pub shown: ShownInventory,
+    /// The entities that the client knows
+    pub seen: HashSet<i32>,
+    /// Stacks from nowhere that the player has thrown away in creative mode
+    pub creative_throws: Throttle,
+    pub messages: Throttle,
     /// The block that the player breaks at the moment
     pub digging: Option<Digging>,
     /// A block that the client believes to be broken although it needs a little
@@ -43,6 +52,27 @@ pub struct Player {
     /// The number of the last action with a block. The client waits for the
     /// result.
     pub handled_action: Option<i32>,
+}
+
+/// Counts how often a player does something and forgets one time per second.
+#[derive(Debug, Default)]
+pub struct Throttle(u32);
+
+impl Throttle {
+    const TICKS: u32 = 20;
+
+    /// Counts one more time. Returns `false` if there were `limit` already.
+    pub fn allows(&mut self, limit: u32) -> bool {
+        let is_allowed = self.0 < limit * Self::TICKS;
+        if is_allowed {
+            self.0 += Self::TICKS;
+        }
+        is_allowed
+    }
+
+    pub fn tick(&mut self) {
+        self.0 = self.0.saturating_sub(1);
+    }
 }
 
 /// The part of the distance to a block that is not checked. The client may be a
@@ -62,7 +92,12 @@ impl Player {
             batches: Batches::default(),
             game_mode,
             is_sneaking: false,
+            is_sprinting: false,
             inventory: Inventory::default(),
+            shown: ShownInventory::default(),
+            seen: HashSet::new(),
+            creative_throws: Throttle::default(),
+            messages: Throttle::default(),
             digging: None,
             unfinished: None,
             handled_action: None,
@@ -102,6 +137,19 @@ impl Player {
         };
         let limit: f64 = reach + REACH_TOLERANCE;
         physics::distance_squared(&block, self.eyes()) < limit * limit
+    }
+
+    /// Sends what has changed in the inventory.
+    pub fn show_inventory(&mut self) {
+        let Self {
+            inventory,
+            shown,
+            pending,
+            ..
+        } = self;
+        shown.update(inventory, |packet| {
+            pending.extend(encode(packet).map(Outgoing::Packet));
+        });
     }
 
     pub fn send(&mut self, packet: &Clientbound<'_>) {

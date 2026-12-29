@@ -194,7 +194,10 @@ impl World {
             if self.change_block(pos, blocks::after_breaking(state)) {
                 let dry = state.with("waterlogged", "false").unwrap_or(state);
                 let position = pos.corner() + Vec3::new(0.5, 0.0, 0.5);
-                let kind = Kind::FallingBlock { state: dry };
+                let kind = Kind::FallingBlock {
+                    state: dry,
+                    start: pos,
+                };
                 let entity = Entity::new(kind, position, Vec3::ZERO, &mut self.random);
                 self.spawn(entity);
             }
