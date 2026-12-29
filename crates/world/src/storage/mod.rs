@@ -5,7 +5,6 @@
 //! request to save it is done.
 
 mod anvil;
-mod files;
 mod level;
 mod players;
 mod region;
@@ -17,7 +16,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
+use std::sync::mpsc::{
+    Receiver, Sender, SyncSender, TryRecvError, TrySendError, channel, sync_channel,
+};
 use std::thread::{self, JoinHandle};
 
 use tracing::{error, info, warn};
@@ -95,6 +96,34 @@ enum Job {
     /// With the age of the world.
     Save(Vec<Unsaved>, i64),
     SaveLevel(Box<Level>),
+    /// Asks how many things are not on the disk.
+    Check(Sender<usize>),
+}
+
+/// Finds out whether everything that was saved is on the disk.
+#[derive(Debug)]
+pub struct SaveCheck {
+    answers: Receiver<usize>,
+    /// How many threads have not answered yet
+    missing: usize,
+    unsaved: usize,
+}
+
+impl SaveCheck {
+    /// Returns the number of things that could not be saved, or `None` as long
+    /// as the storage is busy.
+    pub fn unsaved(&mut self) -> Option<usize> {
+        while self.missing > 0 {
+            match self.answers.try_recv() {
+                Ok(unsaved) => self.unsaved += unsaved,
+                Err(TryRecvError::Empty) => return None,
+                // Only after a panic.
+                Err(TryRecvError::Disconnected) => self.unsaved += 1,
+            }
+            self.missing -= 1;
+        }
+        Some(self.unsaved)
+    }
 }
 
 impl Storage {
@@ -139,6 +168,7 @@ impl Storage {
                     unsaved_blocks: HashMap::new(),
                     unsaved_entities: HashMap::new(),
                     unsaved_players: HashMap::new(),
+                    is_level_unsaved: false,
                     _lock: Arc::clone(&lock),
                 };
                 let thread = thread::Builder::new()
@@ -232,14 +262,28 @@ impl Storage {
         parts
     }
 
-    /// Asks to save the level. Skips it if there are too many requests.
-    pub fn save_level(&self, level: &Level) {
-        if self
-            .send(0, Job::SaveLevel(Box::new(level.clone())))
-            .is_err()
-        {
+    /// Asks to save the level. Skips it and returns `false` if there are too many
+    /// requests.
+    pub fn save_level(&self, level: &Level) -> bool {
+        let result = self.send(0, Job::SaveLevel(Box::new(level.clone())));
+        if result.is_err() {
             warn!("the level was not saved, because the disk is too slow");
         }
+        result.is_ok()
+    }
+
+    /// Asks whether everything is on the disk that was saved up to now. Returns
+    /// `None` if there are too many requests.
+    pub fn check(&self) -> Option<SaveCheck> {
+        let (answer, answers) = channel();
+        for thread in 0..self.threads.len() {
+            self.send(thread, Job::Check(answer.clone())).ok()?;
+        }
+        Some(SaveCheck {
+            answers,
+            missing: self.threads.len(),
+            unsaved: 0,
+        })
     }
 
     /// Saves everything that is left and waits for the disk.
@@ -319,6 +363,8 @@ struct Worker {
     unsaved_blocks: HashMap<ChunkPos, (Arc<Chunk>, i64)>,
     unsaved_entities: HashMap<ChunkPos, Vec<Compound>>,
     unsaved_players: HashMap<Uuid, Compound>,
+    /// The last version of the level could not be written.
+    is_level_unsaved: bool,
     _lock: Arc<File>,
 }
 
@@ -355,9 +401,15 @@ impl Worker {
                     self.save();
                 }
                 Job::SaveLevel(level) => {
-                    if let Err(error) = level.save(&self.world) {
-                        error!(error = with_causes(&error), "the level was not saved");
+                    let result = level.save(&self.world);
+                    if let Err(error) = &result {
+                        error!(error = with_causes(error), "the level was not saved");
                     }
+                    self.is_level_unsaved = result.is_err();
+                }
+                Job::Check(answer) => {
+                    // Fails only if nobody waits for the answer any more.
+                    let _ = answer.send(self.unsaved() + usize::from(self.is_level_unsaved));
                 }
             }
         }
@@ -482,7 +534,7 @@ mod tests {
 
     use proptest::prelude::*;
     use tempfile::TempDir;
-    use waterlemon_common::TARGET_VERSION;
+    use waterlemon_common::{TARGET_VERSION, files};
     use waterlemon_nbt::{Tag, read_file, write_file};
 
     use super::region::Region;
@@ -985,6 +1037,46 @@ mod tests {
             .close(vec![Unsaved::Player(id, player(1.0))], &level)
             .expect_err("the file cannot be written");
         assert!(matches!(error, StorageError::Unsaved(1)), "{error}");
+    }
+
+    #[test]
+    fn savings_can_be_checked() {
+        let dir = test_dir();
+        let (storage, level) = open(&dir);
+        let check = || {
+            let mut check = storage.check().expect("room for a request");
+            let start = Instant::now();
+            loop {
+                if let Some(unsaved) = check.unsaved() {
+                    return unsaved;
+                }
+                assert!(start.elapsed() < PATIENCE);
+            }
+        };
+        assert_eq!(check(), 0);
+        let id = Uuid::from_u128(7);
+        let blocked = [files::new(&player_file(&dir, id)), region_file(&dir)];
+        let level_file = files::new(&dir.path().join("level.dat"));
+        for path in blocked.iter().chain([&level_file]) {
+            fs::create_dir(path).expect("a writable directory");
+        }
+        let unsaved = vec![Unsaved::Player(id, player(3.0)), marked(A), marked(B)];
+        assert!(storage.save(unsaved, 0).is_empty());
+        assert_eq!(check(), 3);
+        assert!(storage.save_level(&level));
+        assert_eq!(check(), 4);
+
+        for path in blocked.iter().chain([&level_file]) {
+            fs::remove_dir(path).expect("an empty directory");
+        }
+        assert!(storage.save_level(&level));
+        let unsaved = vec![Unsaved::Player(id, player(4.0)), marked(A)];
+        assert!(storage.save(unsaved, 0).is_empty());
+        assert_eq!(check(), 0);
+        // The storage answers even if it closes in the meantime.
+        let mut late = storage.check().expect("room for a request");
+        storage.close(Vec::new(), &level).expect("a working disk");
+        assert_eq!(late.unsaved(), Some(0));
     }
 
     #[test]

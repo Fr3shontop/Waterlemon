@@ -8,7 +8,7 @@ use std::sync::Arc;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::task::spawn_blocking;
 use tracing::warn;
-use waterlemon_auth::{ServerKey, SessionService, offline_profile};
+use waterlemon_auth::{ServerKey, SessionService};
 use waterlemon_common::{GameProfile, TARGET_VERSION};
 use waterlemon_protocol::handshake::{Intent, Intention};
 use waterlemon_protocol::login::{Clientbound, Serverbound};
@@ -65,11 +65,11 @@ async fn negotiate(
     let Serverbound::Hello { name, .. } = Serverbound::decode(&packet)? else {
         return Err(ConnectionError::UnexpectedPacket);
     };
-    if !is_valid_name(name) {
+    if !GameProfile::is_valid_name(name) {
         return Err(ConnectionError::InvalidName);
     }
     let profile = match &shared.settings.authentication {
-        Authentication::Offline => offline_profile(name),
+        Authentication::Offline => GameProfile::offline(name),
         Authentication::Online { key, sessions } => {
             authenticate(connection, name, key, sessions).await?
         }
@@ -146,12 +146,6 @@ async fn receive(
         .receive()
         .await?
         .ok_or(ConnectionError::LoginAborted)
-}
-
-/// Vanilla rules, except that it also accepts an empty name. The protocol
-/// limits the length.
-fn is_valid_name(name: &str) -> bool {
-    !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
 /// The explanation for the player. Clients that break the protocol get none.

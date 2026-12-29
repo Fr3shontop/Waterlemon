@@ -1669,7 +1669,6 @@ name = "waterlemon-auth"
 version = "0.1.0"
 dependencies = [
  "getrandom 0.4.4",
- "md-5",
  "rsa",
  "rustls",
  "serde",
@@ -1684,6 +1683,7 @@ dependencies = [
 name = "waterlemon-common"
 version = "0.1.0"
 dependencies = [
+ "md-5",
  "serde",
  "uuid",
 ]
@@ -1695,6 +1695,7 @@ dependencies = [
  "serde",
  "thiserror",
  "toml",
+ "waterlemon-permissions",
 ]
 
 [[package]]
@@ -1754,6 +1755,18 @@ dependencies = [
  "waterlemon-gameplay",
  "waterlemon-protocol",
  "waterlemon-world",
+]
+
+[[package]]
+name = "waterlemon-permissions"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "tempfile",
+ "thiserror",
+ "toml",
+ "uuid",
+ "waterlemon-common",
 ]
 
 [[package]]

@@ -1,11 +1,13 @@
 //! Types shared by the Waterlemon crates.
 
+pub mod files;
 mod random;
 
 use std::ops::{Add, Mul, Sub};
 
+use md5::{Digest, Md5};
 use serde::Deserialize;
-use uuid::Uuid;
+use uuid::{Builder, Uuid};
 
 pub use random::{Random, mix};
 
@@ -36,6 +38,28 @@ pub struct GameProfile {
     pub id: Uuid,
     pub name: String,
     pub properties: Vec<ProfileProperty>,
+}
+
+impl GameProfile {
+    /// Longer names do not exist.
+    pub const MAX_NAME_LENGTH: usize = 16;
+
+    /// Whether a player can have this name. The rules are those of vanilla.
+    pub fn is_valid_name(name: &str) -> bool {
+        (1..=Self::MAX_NAME_LENGTH).contains(&name.len())
+            && name.bytes().all(|byte| byte.is_ascii_graphic())
+    }
+
+    /// The profile of a player who is not verified. The ID depends only on the
+    /// name.
+    pub fn offline(name: &str) -> Self {
+        let digest = Md5::digest(format!("OfflinePlayer:{name}"));
+        Self {
+            id: Builder::from_md5_bytes(digest.into()).into_uuid(),
+            name: name.to_owned(),
+            properties: Vec::new(),
+        }
+    }
 }
 
 /// Additional profile data from Mojang, e.g. the skin.
@@ -371,5 +395,27 @@ mod tests {
             z: 16,
         };
         assert_eq!(ChunkPos::from(block), ChunkPos { x: -2, z: 1 });
+    }
+
+    #[test]
+    fn names_have_rules() {
+        for name in ["a", "Player_1", "!:~", "1234567890123456"] {
+            assert!(GameProfile::is_valid_name(name), "{name}");
+        }
+        for name in ["", "a b", "a\n", "\u{7f}", "ż", "12345678901234567"] {
+            assert!(!GameProfile::is_valid_name(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn offline_id_matches_vanilla() {
+        let profile = GameProfile::offline("Player_1");
+
+        assert_eq!(
+            profile.id.to_string(),
+            "914e9094-dd43-376a-a052-b63bf94389aa"
+        );
+        assert_eq!(profile.name, "Player_1");
+        assert_eq!(profile.properties, []);
     }
 }

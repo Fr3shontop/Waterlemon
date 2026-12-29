@@ -5,12 +5,12 @@ use std::io;
 use std::path::PathBuf;
 
 use tracing::{debug, error, warn};
-use waterlemon_common::ChunkPos;
+use waterlemon_common::{ChunkPos, files};
 use waterlemon_nbt::{Compound, ReadError, read_file, write_file};
 
+use super::Unusable;
 use super::anvil::ChunkError;
 use super::region::{self, Region, RegionError, RegionPos};
-use super::{Unusable, files};
 
 /// Open files per thread.
 const MAX_OPEN: usize = 64;

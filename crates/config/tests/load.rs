@@ -60,6 +60,11 @@ fn every_setting_of_the_created_file_can_be_changed() {
         ("max = 100", "max = 5"),
         ("view_distance = 10", "view_distance = 32"),
         (r#"game_mode = "survival""#, r#"game_mode = "creative""#),
+        (
+            r#"default = ["server.join", "command.help", "command.list", "command.msg"]"#,
+            r#"default = ["command.help"]"#,
+        ),
+        (r#"admin = ["*"]"#, "admin = [\"command.*\"]\nhelper = []"),
         (r#"directory = "world""#, r"directory = 'C:\my\world'"),
         (r#"generator = "terrain""#, r#"generator = "flat""#),
         (r#"seed = """#, "seed = -7"),
@@ -79,6 +84,8 @@ fn every_setting_of_the_created_file_can_be_changed() {
             view_distance: 32,
             game_mode: GameMode::Creative,
         },
+        roles: toml::from_str("default = ['command.help']\nadmin = ['command.*']\nhelper = []")
+            .expect("valid roles"),
         world: World {
             directory: r"C:\my\world".into(),
             generator: Generator::Flat,
@@ -137,6 +144,10 @@ fn omitted_settings_use_defaults() {
     assert_eq!(config.players.max, 100);
     assert_eq!(config.players.view_distance, 10);
     assert_eq!(config.players.game_mode, GameMode::Survival);
+    let roles: Vec<_> = config.roles.names().collect();
+    assert_eq!(roles, ["admin", "default", "moderator"]);
+    assert!(config.roles.everybody_may("server.join"));
+    assert!(!config.roles.everybody_may("command.stop"));
     assert_eq!(config.world.directory, Path::new("world"));
     assert_eq!(config.world.generator, Generator::Terrain);
     assert_eq!(config.world.seed, None);
@@ -196,6 +207,11 @@ fn invalid_settings_are_rejected_with_location_and_reason() {
             "game_mode",
             "[players]\ngame_mode = \"hardcore\"\n".into(),
             ["line 2", "spectator"],
+        ),
+        (
+            "permission",
+            "[roles]\ndefault = [\"server.join\", \"Kick\"]\n".into(),
+            ["line 2", "`Kick`"],
         ),
         ("world_key", "[world]\nsed = 1\n".into(), ["line 2", "sed"]),
         (

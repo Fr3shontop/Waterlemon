@@ -17,7 +17,9 @@ pub use generate::Generator;
 pub use light::{Light, LightKind};
 pub use map::ChunkMap;
 pub use palette::Palette;
-pub use storage::{Level, Loaded, LoadedPlayer, Storage, StorageError, Unsaved, Unusable};
+pub use storage::{
+    Level, Loaded, LoadedPlayer, SaveCheck, Storage, StorageError, Unsaved, Unusable,
+};
 
 /// A space with its own chunks, described by a vanilla dimension type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,4 +46,9 @@ impl Dimension {
         min_y: -64,
         sections: 24,
     };
+
+    /// The first layer above the highest block.
+    pub const fn top(&self) -> i32 {
+        self.min_y + 16 * self.sections as i32
+    }
 }

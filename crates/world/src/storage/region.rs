@@ -15,9 +15,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use flate2::Compression;
 use flate2::read::{GzDecoder, ZlibDecoder, ZlibEncoder};
-use waterlemon_common::ChunkPos;
-
-use super::files;
+use waterlemon_common::{ChunkPos, files};
 
 const SECTOR: usize = 4096;
 const CHUNKS: usize = 1024;

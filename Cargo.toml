@@ -16,6 +16,7 @@ waterlemon-data = { path = "crates/data" }
 waterlemon-gameplay = { path = "crates/gameplay" }
 waterlemon-networking = { path = "crates/networking" }
 waterlemon-nbt = { path = "crates/nbt" }
+waterlemon-permissions = { path = "crates/permissions" }
 waterlemon-protocol = { path = "crates/protocol" }
 waterlemon-world = { path = "crates/world" }
 
@@ -33,7 +34,7 @@ sha1 = "0.11.0"
 tempfile = "3.27.0"
 thiserror = "2.0.27"
 tokio = "1.55.1"
-toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
+toml = { version = "1.2.3", default-features = false, features = ["display", "parse", "serde", "std"] }
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", default-features = false, features = ["fmt"] }
 ureq = { version = "3.6.1", default-features = false, features = ["json", "platform-verifier", "rustls-no-provider"] }

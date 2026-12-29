@@ -8,10 +8,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use flate2::Compression;
 use flate2::read::{GzDecoder, GzEncoder};
 use tracing::warn;
-use waterlemon_common::{BlockPos, TARGET_VERSION};
+use waterlemon_common::{BlockPos, TARGET_VERSION, files};
 use waterlemon_nbt::{Compound, Tag, read_file, write_file};
 
-use super::files;
 use crate::{Dimension, Generator};
 
 /// These files are small. Protects against damaged ones.

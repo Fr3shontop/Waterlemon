@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde::de::{Error as _, Visitor};
 use serde::{Deserialize, Deserializer};
+use waterlemon_permissions::Roles;
 
 /// The default settings with descriptions for the administrator.
 const DEFAULT_FILE: &str = include_str!("../server.toml");
@@ -21,6 +22,7 @@ const DEFAULT_FILE: &str = include_str!("../server.toml");
 pub struct Config {
     pub network: Network,
     pub players: Players,
+    pub roles: Roles,
     pub world: World,
     pub status: Status,
     pub logging: Logging,

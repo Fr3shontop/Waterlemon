@@ -28,6 +28,24 @@ view_distance = 10
 # "adventure" without breaking blocks, or "spectator" without touching anything.
 game_mode = "survival"
 
+[roles]
+# What players may do. Every line is a role with its permissions:
+#   "command.time"  the command /time
+#   "command.*"     all commands
+#   "*"             everything
+# Everybody has the role default. Without "server.join" in it, only players
+# with another role that contains it can join.
+default = ["server.join", "command.help", "command.list", "command.msg"]
+
+# You can change these roles and add more, one per line.
+# /role add NAME moderator gives a role to a player.
+# "server.feedback" shows what others change with commands.
+moderator = ["server.feedback", "command.kick", "command.ban", "command.pardon", "command.banlist"]
+
+# /op NAME gives this role. Type "op NAME" into the console of the server to
+# make yourself an administrator.
+admin = ["*"]
+
 [world]
 # The directory of the world. It is created if it does not exist.
 # A relative path starts in the directory in which the server was started.
